@@ -11,9 +11,9 @@ jobs:
     # public repos, 15 min hard job cap. Plenty for a ~30 s lint job.
     runs-on: ubuntu-slim
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       # shellcheck is preinstalled on ubuntu-slim; no apt step needed.
-      - uses: astral-sh/setup-uv@v8.1.0
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
       - name: Install cmake-lint
         run: uv tool install cmakelang --with pyyaml
       # Every tracked file whose first line runs sh or bash, as the
