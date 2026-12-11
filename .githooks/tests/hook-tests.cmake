@@ -91,9 +91,10 @@ set_tests_properties(githook_commit_msg_rejects_with_escape_hatch_off PROPERTIES
 find_package(Git QUIET)
 execute_process(COMMAND bash -c "echo \${BASH_VERSINFO[0]}"
   OUTPUT_VARIABLE _salt_bash_major OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+set(_salt_pre_commit_disabled FALSE)
 if(NOT GIT_FOUND OR NOT _salt_bash_major MATCHES "^[0-9]+$" OR _salt_bash_major LESS 4)
-  message(STATUS "Skipping the pre-commit hook tests: they need git, and bash 4 or later")
-  return()
+  message(STATUS "Disabling the pre-commit hook tests: they need git, and bash 4 or later")
+  set(_salt_pre_commit_disabled TRUE)
 endif()
 
 # Adds test githook_pre_commit_<name>, which runs the hook in a new
@@ -103,6 +104,8 @@ function(_salt_add_pre_commit_test name status regex)
   _salt_add_hook_test(pre_commit_${name} ${status} "${regex}"
     ${_salt_hooks_dir}/tests/run-pre-commit ${CMAKE_SOURCE_DIR}
     ${SALT_TEST_OUTPUT_DIR}/githooks/${name} ${ARGN})
+  set_tests_properties(githook_pre_commit_${name} PROPERTIES
+    DISABLED ${_salt_pre_commit_disabled})
 endfunction()
 
 # In two parts, so that the hook does not find a marker in this file
