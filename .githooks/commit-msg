@@ -35,6 +35,11 @@ if (( ${#subject} > 72 )); then
   errors+=("the subject has ${#subject} characters; the limit is 72")
 fi
 
+# Git joins the lines above the first blank line into the subject.
+if [[ -n "$(sed -n '2p' <<<"${msg}")" ]]; then
+  errors+=("the second line is not blank; it must separate the subject from the body")
+fi
+
 body="$(tail -n +3 <<<"${msg}")"
 
 # Blank lines and issue trailers do not count toward the budget.
@@ -49,8 +54,11 @@ if [[ -n "${long_lines}" ]]; then
   errors+=("a body line passes 72 characters")
 fi
 
+# Text in double quotes or backticks may hold the phrase, because a quote
+# of a message that `saltfm` prints must be exact.
+unquoted="$(sed -e "s/\`[^\`]*\`//g" -e 's/"[^"]*"//g' <<<"${msg}")"
 negated_object_re='(^|[^[:alnum:]])(gets?|got|gives?|gave|yields?) no([^[:alnum:]]|$)'
-if grep -qiE "${negated_object_re}" <<<"${msg}"; then
+if grep -qiE "${negated_object_re}" <<<"${unquoted}"; then
   errors+=("negate the verb, not the object: reword 'gets no', 'gives no', or 'yields no'")
 fi
 

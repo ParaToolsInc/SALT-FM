@@ -49,12 +49,20 @@ _salt_add_commit_msg_test(accepts_url_in_wide_line 0 "^$"
   "docs: add notes\n\n- See https://example.com/${_salt_wide} for more.")
 _salt_add_commit_msg_test(accepts_git_comments 0 "^$"
   "docs: add notes\n\n- Explain the hooks.\n${_salt_16_comments}# --- >8 ---\n+${_salt_wide}")
+_salt_add_commit_msg_test(accepts_quoted_phrase 0 "^$" [=[
+fix(saltfm): reword the warning for an excluded main
+
+Problem:
+- The warning says "the main program gets no setup code", and
+  `gets no` is hard to read.]=])
 
 _salt_add_commit_msg_test(rejects_subject_form 1 "the subject is not" "${_salt_bad_message}")
 _salt_add_commit_msg_test(rejects_uppercase_scope 1 "the subject is not"
   "fix(CMake): correct the build")
 _salt_add_commit_msg_test(rejects_wide_subject 1 "the subject has 96 characters"
   "docs: ${_salt_wide}")
+_salt_add_commit_msg_test(rejects_missing_blank_line 1 "the second line is not blank"
+  "docs: add notes\n- Explain the hooks.")
 _salt_add_commit_msg_test(rejects_long_body 1 "the body has 16 lines"
   "docs: add notes\n\n${_salt_16_lines}")
 _salt_add_commit_msg_test(rejects_wide_body_line 1 "a body line passes 72 characters"
