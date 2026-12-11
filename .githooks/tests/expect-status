@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#
+# expect-status -- Run a command and check its exit status and output.
+#
+# Passes when the command exits with <status> and its output, stdout and
+# stderr together, has a line that matches the extended regex <regex>.
+# The regex `^$` matches a command that prints nothing.
+#
+# Usage: expect-status <status> <regex> <command> [<arg>...]
+
+set -uo pipefail
+
+if (( $# < 3 )); then
+  echo "usage: expect-status <status> <regex> <command> [<arg>...]" >&2
+  exit 2
+fi
+expected_status=$1
+regex=$2
+shift 2
+
+output="$("$@" 2>&1)"
+status=$?
+printf '%s\n' "${output}"
+
+if [[ "${status}" != "${expected_status}" ]]; then
+  echo "expect-status: expected exit status ${expected_status}, got ${status}" >&2
+  exit 1
+fi
+if ! grep -qE -- "${regex}" <<<"${output}"; then
+  echo "expect-status: expected output that matches '${regex}'" >&2
+  exit 1
+fi

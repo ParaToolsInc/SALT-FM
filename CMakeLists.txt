@@ -6387,6 +6387,9 @@ if(HAVE_TAU)
   endif()
 endif()
 
+# The tests of the git hooks are next to the hooks.
+include(${CMAKE_SOURCE_DIR}/.githooks/tests/hook-tests.cmake)
+
 # A SALT_* variable in the developer's environment must not reach a test
 # that does not set it, so each test unsets every SALT_* name in the
 # sources that it does not set.
