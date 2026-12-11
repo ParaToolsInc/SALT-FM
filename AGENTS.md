@@ -4,7 +4,7 @@ Keep the diff as small, DRY and YAGNI as possible.
 Re-read relevant files after each prompt and preserve user edits and comments.
 Before finishing, check your work and point out anything the user may not have considered.
 Use American English spelling in code, comments, docs and commit messages.
-Update `README.md` when the behavior it describes changes, and note user-visible changes under `## [Unreleased]` in `CHANGELOG.md`.
+Update `README.md` when the behavior it describes changes, and note user-visible changes under `## [Unreleased]` in `CHANGELOG.md`, in the form that `.claude/skills/changelog-update/SKILL.md` gives.
 Write code test-first, red-green-refactor: add a failing test and see it fail, write the least code to pass it, then refactor with the suite green; only push green commits.
 Tests are ctest cases defined in `CMakeLists.txt`, with sources and fixtures under `tests/`.
 Mirror CI locally: run the jobs in `.github/workflows/` with the same commands and flags. The Linux matrix (`CI.yaml`, LLVM 19-23 with TAU in `salt-dev` containers) needs Docker; without it, say it was not reproduced.
@@ -20,10 +20,49 @@ Mirror CI locally: run the jobs in `.github/workflows/` with the same commands a
 
 ## Commit Message Format
 
-- Conventional Commits: `type(scope): summary`, e.g. `fix(cmake): anchor compiler-classifier regex`.
-- Keep the subject, prefix included, under 51 characters.
-- When a body is useful, use a dash list with lines under 73 characters focused on why and wrap filenames, code and identifiers in backticks.
-- Reference issues with `Closes #123` in the body if applicable.
+- Make each commit one logical change.
+- Subject: Conventional Commits, `type(scope): summary`, e.g. `fix(cmake): anchor compiler-classifier regex`. Use the imperative, and name the effect a user sees, not only the mechanism. Aim for 50 characters, prefix included, and never pass 72.
+- Body, when the subject does not say it all: a `Problem:` label and a `Fix:` label, each with a dash list below it.
+  - `Problem:` says what goes wrong and for whom, and the cause when the diff does not show it. Quote the exact error or the wrong output. For a feature, say what users could not do.
+  - `Fix:` says what the change does, in plain words.
+  - A rare `Note:` answers the one question a reviewer would ask, such as "why not X?".
+  - For a change that fixes no problem (such as `docs`, `test`, or `ci`), write a plain dash list in place of the labels.
+- Body budget: at most 4 bullets in all, of 1 or 2 sentences each, and at most 15 lines of at most 72 characters. A body that does not fit means the commit does too much: split it.
+- Leave out lists of files, tests, and hunks, review history, and test results. What a reviewer needs beyond the budget goes in the PR body.
+- Wrap filenames, code, and identifiers in backticks.
+- End the body with `Closes #123` when the commit resolves the issue, or `Part of #123` for a step of a plan issue.
+
+Example:
+
+```
+fix(cxx): don't add timers to constexpr functions
+
+Problem:
+- Timer code in a `constexpr` or `consteval` function can make the
+  output fail to compile, because timer calls cannot run at compile
+  time.
+
+Fix:
+- Skip these functions. Warn only when an include list entry names
+  the function exactly, because the user asked for its timer.
+
+Closes #147
+```
+
+## Terms
+
+Use these terms in comments, messages that `saltfm` prints, commits, PRs, issues, and docs. Define a term where a user-facing text first uses it.
+
+- Instrument: add timer code to a function or procedure.
+- Timer code, setup code: the code that SALT-FM adds, as the README names it. "Insert" is a verb only: SALT-FM inserts timer code. The inserted code is never "an insert", except in a configuration key such as `function_begin_insert`.
+- Instrumentation point: a position in the source where SALT-FM inserts code.
+- Directive: every preprocessor line, such as a `#line` directive or an `#include` directive. Never "`#line` line". The GNU form `# 12 "file"` is a line marker.
+- Physical line: the position of a line in its file.
+- Computed line: the line number, and maybe the file, that the `#line` directives above a line give it, as compiler messages report it.
+- Parent, or containing procedure: the procedure that contains a Fortran internal procedure. Never "host".
+- Name option levels one by one: "at the `never` and `function` levels", not "below the `always` level".
+- Write Fortran code in lowercase and in backticks: `module foo`.
+- `-fsyntax-only` checks code; it does not compile it.
 
 ## CI Failures
 
