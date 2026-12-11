@@ -50,6 +50,12 @@ Fix:
 Closes #147
 ```
 
+## Pull Requests and Issues
+
+- PR title: a Conventional Commits subject, as for a commit.
+- Fill in `.github/PULL_REQUEST_TEMPLATE.md` for a PR, and `.github/ISSUE_TEMPLATE/bug.md` or `feature.md` for an issue. Keep the headings and follow the comments.
+- Use `Closes #123` in the PR body for each issue the merge resolves, and `Part of #123` for a step of a plan issue.
+
 ## Terms
 
 Use these terms in comments, messages that `saltfm` prints, commits, PRs, issues, and docs. Define a term where a user-facing text first uses it.
