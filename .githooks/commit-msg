@@ -55,8 +55,8 @@ if [[ -n "${long_lines}" ]]; then
 fi
 
 # Text in double quotes or backticks may hold the phrase, because a quote
-# of a message that `saltfm` prints must be exact.
-unquoted="$(sed -e "s/\`[^\`]*\`//g" -e 's/"[^"]*"//g' <<<"${msg}")"
+# of a message that `saltfm` prints must be exact. A quote may span lines.
+unquoted="$(tr '\n' ' ' <<<"${msg}" | sed -e "s/\`[^\`]*\`//g" -e 's/"[^"]*"//g')"
 negated_object_re='(^|[^[:alnum:]])(gets?|got|gives?|gave|yields?) no([^[:alnum:]]|$)'
 if grep -qiE "${negated_object_re}" <<<"${unquoted}"; then
   errors+=("negate the verb, not the object: reword 'gets no', 'gives no', or 'yields no'")

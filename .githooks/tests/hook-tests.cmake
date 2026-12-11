@@ -55,6 +55,12 @@ fix(saltfm): reword the warning for an excluded main
 Problem:
 - The warning says "the main program gets no setup code", and
   `gets no` is hard to read.]=])
+_salt_add_commit_msg_test(accepts_quote_over_two_lines 0 "^$" [=[
+fix(saltfm): reword the warning for an excluded main
+
+Problem:
+- The warning says "exclude this file, so the main program gets no
+  setup code", which is hard to read.]=])
 
 _salt_add_commit_msg_test(rejects_subject_form 1 "the subject is not" "${_salt_bad_message}")
 _salt_add_commit_msg_test(rejects_uppercase_scope 1 "the subject is not"
