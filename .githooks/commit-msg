@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+#
+# commit-msg -- Check the commit message format in AGENTS.md.
+#
+# Activated via: git config core.hooksPath .githooks
+# (set automatically by CMake configure when invoked inside a git checkout).
+#
+# Escape hatch: to commit a message that breaks a rule on purpose, set
+# SALT_HOOK_ALLOW_COMMIT_MSG for that one command:
+#
+#   SALT_HOOK_ALLOW_COMMIT_MSG=1 git commit ...
+#
+# The hook then prints what it found and lets the commit through.
+
+set -uo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+# shellcheck source-path=SCRIPTDIR/.. source=src/salt-common.sh
+source "${repo_root}/src/salt-common.sh"
+
+# Drop comment lines and everything below the scissors line of `git commit -v`.
+msg="$(sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$1")"
+subject="${msg%%$'\n'*}"
+
+case "${subject}" in
+  Merge\ *|Revert\ *|fixup!\ *|squash!\ *|amend!\ *) exit 0 ;;
+esac
+
+errors=()
+
+type_re='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9_-]+\))?!?: .+'
+if ! [[ "${subject}" =~ ${type_re} ]]; then
+  errors+=("the subject is not 'type(scope): summary'")
+fi
+if (( ${#subject} > 72 )); then
+  errors+=("the subject has ${#subject} characters; the limit is 72")
+fi
+
+body="$(tail -n +3 <<<"${msg}")"
+
+# Blank lines and issue trailers do not count toward the budget.
+body_lines="$(grep -cvE '^$|^(Closes|Part of) #[0-9]+$' <<<"${body}")"
+if (( body_lines > 15 )); then
+  errors+=("the body has ${body_lines} lines; the budget is 15, so split the commit")
+fi
+
+# A line that holds a URL may pass 72 characters.
+long_lines="$(grep -E '^.{73,}$' <<<"${body}" | grep -vE 'https?://')"
+if [[ -n "${long_lines}" ]]; then
+  errors+=("a body line passes 72 characters")
+fi
+
+negated_object_re='(^|[^[:alnum:]])(gets?|got|gives?|gave|yields?) no([^[:alnum:]]|$)'
+if grep -qiE "${negated_object_re}" <<<"${msg}"; then
+  errors+=("negate the verb, not the object: reword 'gets no', 'gives no', or 'yields no'")
+fi
+
+if (( ${#errors[@]} == 0 )); then
+  exit 0
+fi
+
+printf 'commit-msg: %s\n' "${errors[@]}" >&2
+printf 'commit-msg: see "Commit Message Format" in AGENTS.md.\n' >&2
+if env_bool SALT_HOOK_ALLOW_COMMIT_MSG; then
+  printf 'commit-msg: SALT_HOOK_ALLOW_COMMIT_MSG is set; committing anyway.\n' >&2
+  exit 0
+fi
+printf 'commit-msg: to commit anyway, run:\n' >&2
+printf '  SALT_HOOK_ALLOW_COMMIT_MSG=1 git commit ...\n' >&2
+exit 1

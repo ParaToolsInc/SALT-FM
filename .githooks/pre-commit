@@ -10,19 +10,27 @@
 # pass. Missing linters emit a warning with install hints but do NOT block
 # the commit.
 #
+# A stopgap marker (a comment that starts with "shortcut" and a colon) in
+# an added line blocks the commit. Escape hatch: to commit one on purpose,
+# set SALT_HOOK_ALLOW_SHORTCUT for that one command:
+#
+#   SALT_HOOK_ALLOW_SHORTCUT=1 git commit ...
+#
 # Bypass with --no-verify.
 
 set -uo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "${repo_root}" || exit 1
+# shellcheck source-path=SCRIPTDIR/..
+source src/salt-common.sh
 
 fail=0
 
 #---------------------------------------------------------------------------
 # .VERSION syntax check (only when staged)
 #---------------------------------------------------------------------------
-if git diff --cached --name-only --diff-filter=ACMR | grep -qx '\.VERSION'; then
+if grep -qx '\.VERSION' < <(git diff --cached --name-only --diff-filter=ACMR); then
   declared="$(git show :.VERSION | tr -d '[:space:]')"
   if [[ -z "${declared}" ]]; then
     echo "pre-commit: .VERSION is empty." >&2
@@ -65,6 +73,31 @@ for f in "${_staged[@]}"; do
   esac
 done
 
+#---------------------------------------------------------------------------
+# No stopgap markers in added lines
+#---------------------------------------------------------------------------
+stopgap_re='(//|#|!|/\*|\*)[[:space:]]*shortcut:'
+stopgap_files=()
+for f in "${_staged[@]}"; do
+  # The pattern above matches itself
+  [[ "${f}" == .githooks/pre-commit ]] && continue
+  added="$(git diff --cached -U0 -- "${f}" | sed -n -e '/^+++ /d' -e '/^+/p')"
+  if grep -qiE "${stopgap_re}" <<<"${added}"; then
+    stopgap_files+=("${f}")
+  fi
+done
+if [[ ${#stopgap_files[@]} -gt 0 ]]; then
+  printf 'pre-commit: new "shortcut:" comment in %s\n' "${stopgap_files[@]}" >&2
+  if env_bool SALT_HOOK_ALLOW_SHORTCUT; then
+    echo "pre-commit: SALT_HOOK_ALLOW_SHORTCUT is set; allowing it." >&2
+  else
+    echo "pre-commit: finish the fix, or describe the limit in a plain comment." >&2
+    echo "pre-commit: to commit anyway, run:" >&2
+    echo "  SALT_HOOK_ALLOW_SHORTCUT=1 git commit ..." >&2
+    fail=1
+  fi
+fi
+
 warn_missing() {
   local tool=$1 install_hint=$2
   echo "pre-commit: '${tool}' not installed; skipping. Install: ${install_hint}" >&2
@@ -73,7 +106,7 @@ warn_missing() {
 if [[ ${#shell_files[@]} -gt 0 ]]; then
   # Run shellcheck on staged shell scripts, each for the shell of its first line.
   if command -v shellcheck >/dev/null 2>&1; then
-    if ! shellcheck "${shell_files[@]}"; then
+    if ! shellcheck -x "${shell_files[@]}"; then
       fail=1
     fi
   else

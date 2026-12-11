@@ -22,7 +22,7 @@ jobs:
         run: |
           mapfile -t scripts < <(git ls-files -z | xargs -0 .githooks/shell-scripts)
           printf '%s\n' "${scripts[@]}"
-          shellcheck "${scripts[@]}"
+          shellcheck -x "${scripts[@]}"
       - name: cmake-lint
         run: cmake-lint CMakeLists.txt cmake/modules/*.cmake
       # The download script at the commit of the v1.7.12 tag
