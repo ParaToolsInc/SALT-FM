@@ -46,6 +46,12 @@ These are the rules baked into this skill. Apply them every time.
 - Default: **one top-level bullet per merged or open PR** that delivered
   user-visible change. Format: short imperative summary, then the
   citation: `([#NN](https://github.com/<owner>/<repo>/pull/NN) by @author)`.
+- Keep each bullet to 1 to 3 sentences that say what changes for a
+  user. Leave out how the bug happened and how the fix works; the PR
+  has those. Describe the earlier behavior only when users must change
+  what they do.
+- Negate the verb, not the object: "Don't add timers to `constexpr`
+  functions", not "`constexpr` functions get no timer".
 - **Themed-split exception:** if a single PR delivers two or more clearly
   distinct user-facing themes (e.g. "LLVM 22 support" + "version derivation
   from `.VERSION`"), split into separate top-level bullets, each citing the
@@ -74,11 +80,11 @@ These are the rules baked into this skill. Apply them every time.
 - Build-system milestones that affect users (e.g. switching to CMake,
   raising the CMake minimum, version derivation scheme).
 - Public API additions, removals, or behavior changes.
-- Test-coverage improvements that close a documented gap (cite the issue).
 
 ### What to skip
 
 - Pure formatting / whitespace / lint commits.
+- Test-only and CI-only changes.
 - CI dependency bumps that do not change supported versions
   (e.g. `actions/checkout v3 -> v6`).
 - "Address Copilot review" / "address PR feedback" commits.
