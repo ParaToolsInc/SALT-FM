@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+#
+# run-pre-commit -- Run the pre-commit hook on one staged file.
+#
+# Makes a git repository in <work-dir> with the hooks of <source-dir>,
+# stages a.cpp, which holds <added-line>, and runs the hook there. With
+# <base-line>, a.cpp is first committed with that line alone, and
+# <added-line> goes below it. Exits with the status of the hook.
+#
+# Usage: run-pre-commit <source-dir> <work-dir> <added-line> [<base-line>]
+
+set -euo pipefail
+
+if (( $# < 3 )); then
+  echo "usage: run-pre-commit <source-dir> <work-dir> <added-line> [<base-line>]" >&2
+  exit 2
+fi
+source_dir=$1
+work_dir=$2
+added_line=$3
+base_line=${4-}
+
+mkdir -p "${work_dir}/src"
+cp -R "${source_dir}/.githooks" "${work_dir}/"
+cp "${source_dir}/src/salt-common.sh" "${work_dir}/src/"
+cd "${work_dir}"
+git init -q
+
+if [[ -n "${base_line}" ]]; then
+  printf '%s\n' "${base_line}" > a.cpp
+  git add a.cpp
+  # `git commit` would run the hooks and the signing setup of the user
+  tree="$(git write-tree)"
+  commit="$(git -c user.name=test -c user.email=test@example.com \
+    commit-tree --no-gpg-sign -m base "${tree}")"
+  git update-ref HEAD "${commit}"
+  printf '%s\n' "${base_line}" "${added_line}" > a.cpp
+else
+  printf '%s\n' "${added_line}" > a.cpp
+fi
+git add a.cpp
+
+exec .githooks/pre-commit

@@ -14,9 +14,8 @@
 
 set -uo pipefail
 
-repo_root="$(git rev-parse --show-toplevel)"
 # shellcheck source-path=SCRIPTDIR/.. source=src/salt-common.sh
-source "${repo_root}/src/salt-common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../src/salt-common.sh"
 
 # Drop comment lines and everything below the scissors line of `git commit -v`.
 msg="$(sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$1")"
