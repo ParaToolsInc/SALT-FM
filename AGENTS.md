@@ -22,7 +22,7 @@ Mirror CI locally: run the jobs in `.github/workflows/` with the same commands a
 ## Commit Message Format
 
 - Make each commit one logical change.
-- Subject: Conventional Commits, `type(scope): summary`, with a lowercase type and a scope of lowercase letters, digits, `-`, and `_`, e.g. `fix(cmake): anchor compiler-classifier regex`. Use the imperative, and name the effect a user sees, not only the mechanism. Aim for 50 characters, prefix included, and never pass 72.
+- Subject: Conventional Commits, `type(scope): summary`, with a lowercase type and a scope of lowercase letters, digits, `-`, and `_`, e.g. `fix(cmake): anchor compiler-classifier regex`. The type is one of `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, and `test`. Use the imperative, and name the effect a user sees, not only the mechanism. Aim for 50 characters, prefix included, and never pass 72.
 - Body, when the subject does not say it all: a `Problem:` label and a `Fix:` label, each with a dash list below it.
   - `Problem:` says what goes wrong and for whom, and the cause when the diff does not show it. Quote the exact error or the wrong output. For a feature, say what users could not do.
   - `Fix:` says what the change does, in plain words.
