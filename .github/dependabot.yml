@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A compromised release is likely found and pulled within 10 days
+    cooldown:
+      default-days: 10
     groups:
       github-actions:
         patterns: ['*']
