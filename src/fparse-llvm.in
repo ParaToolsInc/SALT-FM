@@ -111,7 +111,7 @@ TAU instrumentor options:
                                           mpif.h, not the one of the build.
                                    none:  no MPI files.
                                  If SALT-FM was built without the MPICH files, the
-                                 default warns and reads no MPI files, and
+                                 default warns and does not read MPI files, and
                                  --mpi=mpich stops with an error.
                                  With --tau_build_uses_salt_flang, the parse reads
                                  the MPI files of the build, and this option has no
