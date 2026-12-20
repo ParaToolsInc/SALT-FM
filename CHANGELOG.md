@@ -6,257 +6,98 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-- `saltfm` parses Fortran sources that have `use mpi`, `use mpi_f08`,
-  or `include 'mpif.h'`. Before, the parse failed: Flang cannot read the
-  `mpi.mod` files of an MPI that another compiler built, and SALT-FM had
-  none of its own. Now the build makes the `mpi` and `mpi_f08` modules
-  and `mpif.h` from MPICH 5.0.2 for the parse, and the install keeps
-  them in `include/salt/mpi/mpich`, with MPICH's license. The parse
-  reads SALT-FM's `mpif.h`, also when a `-I` directory of the build has
-  one that Flang cannot parse; the output keeps the `include` line. The
-  new `--mpi=<mpich|none>` option selects the files; `none` does not
-  read them, as before. The CMake variable `SALT_MPICH` gives the MPICH
-  source: `download` (the default), a tarball, a source directory, or
-  `OFF`. The build needs Python 3 for these files. With LLVM 19, there
-  is no `mpi_f08` module. If SALT-FM was built without these files
-  (`SALT_MPICH=OFF`, no Python 3, a failed download, a failed MPICH
-  `configure`, or an `mpi` module that Flang could not check), the
-  parse warns and continues without them by default, `--mpi=mpich`
-  stops with an error, and `--mpi=none` does not warn. With
-  `--tau_build_uses_salt_flang`, the parse reads the MPI files of the
-  build, and `--mpi` has no effect
-  ([#92](https://github.com/ParaToolsInc/SALT-FM/issues/92)).
-
-- `saltfm` keeps all of the code on a C or C++ line that holds more
-  than one place for timer code: the opening brace of a routine, a
-  `return` statement, or the closing brace. A one-line routine always
-  has more than one. Before, the code between those places was lost,
-  so, for example, `int kept() { return 33; }` lost its `return` with
-  `--tau_use_cxx_api`, and a one-line `void` routine lost its body
-  without it. The output often compiled with no error, but the program
-  gave wrong results
-  ([#82](https://github.com/ParaToolsInc/SALT-FM/issues/82)).
-- Each `return` statement gets its own value in the timer code. Before,
-  without `--tau_use_cxx_api`, each `return` on a line took the value
-  of the first one, and a name holding `return`, as in
-  `int return_code = 3; return return_code;`, gave an output that did
-  not compile. So did a `return;` in a string, as in
-  `const char *x = "return;"; return x;`. A `return` statement over
-  more than one line got its timer code twice when the closing brace
-  was on its last line, and gave an output that did not compile when a
-  `;` came before it on its first line. Its timer code also lost the
-  line ends of the statement, so `return -` with `-x;` on the next
-  line became `--x`, and a `//` comment at the end of a line hid the
-  rest of the timer code
-  ([#82](https://github.com/ParaToolsInc/SALT-FM/issues/82)).
-- `saltfm` no longer reads past the end of its list of places for
-  timer code in each C or C++ source. The read did not change the
-  output, but stopped a `saltfm` built with AddressSanitizer
-  ([#84](https://github.com/ParaToolsInc/SALT-FM/issues/84)).
-- A C++ function defaulted outside its class, as `S::S() = default;`,
-  or in its class with `--tau_instrument_inline`, gets no timer.
-  Before, the timer code went into its declaration, with or without
-  `--tau_use_cxx_api`, so the output did not compile
-  ([#119](https://github.com/ParaToolsInc/SALT-FM/issues/119)).
-- `saltfm` keeps the other statements on the line of a Fortran
-  `return` or `if (<cond>) return`, such as `y = 1; if (x > 0) return`
-  or `if (x > 0) return; y = 3`, in their order, and puts the
-  `TAU_PROFILE_STOP` call directly before the `return`, so it runs only
-  when the `return` runs. Before, the output lost the statements before
-  and after an `if (<cond>) return` on its line, also over continuation
-  lines, with exit status 0, and the stop of a `return` with other
-  statements on its line ran before the line, as in
-  `if (x > 0) then; return; end if`, which stopped the timer twice when
-  the `return` did not run. A comment after an `if (<cond>) return`
-  stays, and `if (x > 0) return; return` no longer stops `saltfm` with
-  an error. The `if (<cond>) then` that replaces an
-  `if (<cond>) return` keeps the condition as written, on the same
-  lines, so its lines get no longer, and a character literal keeps its
-  text at any fixed-form line length, such as with
-  `-ffixed-line-length=132`. Before, the condition went on one line,
-  which could pass column 132, or in fixed form the line length, past
-  which the compiler ignores the text
-  ([#118](https://github.com/ParaToolsInc/SALT-FM/issues/118)).
-- A branch to a labeled Fortran `return`, as from `go to 20` to
-  `20 return`, now stops the timer: the label moves to a `continue`
-  statement before the `TAU_PROFILE_STOP` call and the `return`.
-  Before, the branch skipped the stop. The stop of the procedure end
-  goes directly before the `contains` statement of a procedure with
-  internal procedures, or else before its End statement, and gets its
-  label in the same way. Before, a `contains` or End statement on the
-  line of an `if (<cond>) return` or a `return`, as in
-  `if (x > 0) return; contains` or
-  `if (x > 0) return; end subroutine s`, stopped `saltfm` with an error
-  about points out of line order, the stop ran before the other
-  statements on the line of a `contains` or End statement, as `y = 1`
-  in `y = 1; contains`, and a `go to` to a labeled End statement
-  skipped it. A `;` at the start of a continuation line, before a
-  `return` or an `if (<cond>) return`, as after `y = 1 &`, is no longer
-  lost, which made the output fail to compile.
-- A Fortran procedure or main program whose first executable statement
-  shares its line with the procedure statement or a declaration, as in
-  `subroutine s(y); integer y; y = 1; end subroutine s`, gets no timer,
-  and a main program no setup code, as both would go before that line,
-  so before the other statements on it. When `saltfm` would instrument
-  the procedure, or give the main program setup code, it prints a
-  warning that names the file, the line, and the procedure; for a main
-  program it also says that it gets no setup code. `saltfm` writes a
-  comment in place of the timer and exits with status 0. The other
-  procedures keep their timers. Before, `saltfm` stopped with an error
-  about points out of line order, or wrote the timer before the line,
-  so the output did not compile.
-- The Fortran write error tests turn off LLVM symbolization, so they
-  also pass when Flang can find an `llvm-symbolizer`, such as one next
-  to `flang-new` or on `PATH`. Before, they failed there: the
-  symbolizer could not write its temporary file under the tests' file
-  size limit, and Flang stopped with
-  `LLVM ERROR: IO failure on output stream` before `saltfm` reported
-  the write error.
-- For Fortran, `saltfm` and `fparse-llvm` print their messages, such as
-  `input file:`, `Removed unknown flag:`, and `Running:`, on standard
-  error. Before, they went to standard output, so with
-  `--tau_output=-`, they came before the instrumented source there,
-  which then did not compile. `--show` still prints the command and
-  its environment on standard output.
-- With `SALT_FORTRAN_VERBOSE` on, the Flang plugin prints its messages
-  on standard error too. Before, they went to standard output, so with
-  `--tau_output=-`, Flang stopped with
-  `LLVM ERROR: IO failure on output stream` after it wrote the
-  instrumented source.
-- For Fortran, `--tau_output=-` no longer stops on a failed assertion
-  when LLVM is built with assertions.
-- With `--tau_output=-`, a source that the file lists of a selective
-  instrumentation file exclude is copied to standard output. Before,
-  the copy went to a file named `-`.
-- A Fortran procedure whose first executable statement ends in a
-  macro, as `print *, __FILE__` or `x = ONE` with `#define ONE 1`, gets
-  its timer. Before, when no macro came after it in the file, it got
-  no timer, and `saltfm` printed
-  `ERROR: execution part had no start source location!` and exited
-  with status 0
-  ([#116](https://github.com/ParaToolsInc/SALT-FM/issues/116)).
-- A Fortran procedure with a timer call in a file that an `include`
-  line or `#include` brings in, at its first executable statement, a
-  `return`, or its `contains` or End statement, gets no timer, and
-  `saltfm` prints a warning that names the procedure and the file.
-  Flang numbers the lines of an included file within that file, so
-  before, the timer calls went on unrelated lines of the input: the
-  output lost a line of code or did not compile, with exit status 0,
-  or `saltfm` stopped with an error about points out of line order.
-  Internal procedures and their containing procedure get their timers
-  or not on their own, and a procedure that includes only
-  declarations keeps its timer. A main program whose first executable
-  statement is in an included file gets no timer and no setup code, and
-  `saltfm` prints a warning that says so, keeps the timers of the other
-  procedures, and exits with status 0, since the program may set up TAU
-  elsewhere. Before, its setup code was lost with no message. A main
-  program with only a later timer call in an included file keeps its
-  setup code
-  ([#116](https://github.com/ParaToolsInc/SALT-FM/issues/116)).
-- A Fortran procedure whose `contains`, End, or `return` statement
-  ends in a macro, as `y = y + 2; CONT` with `#define CONT contains`,
-  gets no timer, and `saltfm` prints a warning that names it, as the
-  output cannot put a timer stop before the text of the macro. Before,
-  the stop of a `contains` from a macro went after the internal
-  procedures, so the output did not compile
-  ([#116](https://github.com/ParaToolsInc/SALT-FM/issues/116)).
-- A C or C++ function with a place for timer code in a file that an
-  `#include` brings in, at its opening or closing brace or a `return`
-  statement, gets no timer, and `saltfm` prints a warning that names
-  the function and the file. Before, the timer code went by the line
-  number in the included file onto a line of the input, which could
-  split that line, so that the output did not compile, and a `return`
-  in the included file did not stop the timer. A function that
-  includes only declarations keeps its timer. With `--tau_use_cxx_api`,
-  only the opening brace counts, as the timer code goes only there
-  ([#116](https://github.com/ParaToolsInc/SALT-FM/issues/116)).
-- Without `--tau_use_cxx_api`, the timer code of a C or C++ `return`
-  statement takes the statement up to the `;` that the compiler reads.
-  Before, it took the first `;` after `return` in the text, so a `;` in
-  a character or string literal, a comment, or a lambda, as in
-  `return strcmp(s, ";") == 0;`, cut the statement, and the output did
-  not compile. A function gets no timer, and `saltfm` prints a warning
-  that names it, when a macro gives that `;`, as in `return ZERO` with
-  `#define ZERO 0;`, or when a `return` statement holds another one, as
-  a GNU statement expression can. Before, the output of both did not
-  compile. A function also gets no timer, with a warning that says why,
-  when a directive, such as `#if` or an `#include` that gives the `;`,
-  comes between a `return` statement and its `;`
-  ([#116](https://github.com/ParaToolsInc/SALT-FM/issues/116)).
-- A C or C++ `main` that gets no timer, as its closing brace or a
-  `return` statement has no place for timer code, keeps its setup code.
-  Before, it lost its setup code too
-  ([#116](https://github.com/ParaToolsInc/SALT-FM/issues/116)).
-- Without `--tau_use_cxx_api`, a `return` statement in the body of a
-  C++ lambda gets no timer code, as it returns from the lambda, not
-  from the function. Before, one that ended in a macro, as `return NIL;`
-  with `#define NIL nullptr`, got the timer code of the function, so
-  the output could fail to compile, and a lambda body from a macro, as
-  `[] BODY` with `#define BODY { return 0; }`, left the function and
-  every later function in the source without timer stops. A `return`
-  statement in a GNU statement expression in a lambda capture gets its
-  timer code; before, it got none. A `return` statement in a method of
-  a class in a function, or in a block with `-fblocks`, no longer gets
-  the timer code of the function either. Before, the output did not
-  compile where the return types differed, stopped the timer of the
-  function on each call of the method or block where they matched, and
-  with `--tau_instrument_inline` had the timer code of such a `return`
-  statement twice. With `--tau_instrument_inline`, a function gets no
-  timer, with a warning, when one of its `return` statements holds such
-  a method, as a lambda can, since the method gets its own timer code
-  there. Before, the output did not compile
-  ([#116](https://github.com/ParaToolsInc/SALT-FM/issues/116)).
-- The C and C++ warnings about a function that gets no timer have the
-  format of the Fortran ones, with the file and line of the function,
-  as compiler messages give them, and its signature, as in
+- Parse Fortran sources that have `use mpi`, `use mpi_f08`, or
+  `include 'mpif.h'`. The build makes the MPI files for the parse from
+  MPICH 5.0.2. Making them needs Python 3 and can add many minutes to
+  the build; set the CMake variable `SALT_MPICH=OFF` to skip it. The new
+  `--mpi=<mpich|none>` option selects the files, and the README section
+  "Fortran sources that use MPI" gives the limits
+  ([#141](https://github.com/ParaToolsInc/SALT-FM/pull/141) by @zbeekman,
+  part of [#92](https://github.com/ParaToolsInc/SALT-FM/issues/92)).
+- Keep all of the code on a C or C++ line that has more than one
+  instrumentation point (a position where SALT-FM inserts timer code),
+  such as a one-line function. Without `--tau_use_cxx_api`, several
+  `return` statements on one line, a `return` statement over more than
+  one line, and a name or a string that contains `return` now give
+  correct timer code
+  ([#130](https://github.com/ParaToolsInc/SALT-FM/pull/130) by @zbeekman):
+  - [#82](https://github.com/ParaToolsInc/SALT-FM/issues/82) - a line
+    with two or more instrumentation points lost or repeated code, and
+    the output could compile and give wrong results
+  - [#84](https://github.com/ParaToolsInc/SALT-FM/issues/84) - `saltfm`
+    read past the end of its list of instrumentation points
+- Keep the other statements on the line of a Fortran `return` or
+  `if (<cond>) return`, and stop the timer only when the `return` runs.
+  A branch to a labeled `return` or End statement, such as `go to 20`
+  to `20 return`, now stops the timer. Don't instrument a procedure
+  whose first executable statement shares its line with the procedure
+  statement or a declaration; `saltfm` warns and continues
+  ([#132](https://github.com/ParaToolsInc/SALT-FM/pull/132) by @zbeekman,
+  closes [#118](https://github.com/ParaToolsInc/SALT-FM/issues/118)).
+- For Fortran, `saltfm`, `fparse-llvm`, and the Flang plugin print
+  their messages on standard error, not on standard output; `--show`
+  still prints on standard output. With `--tau_output=-`, standard
+  output now has only the source, and a source that the selective
+  instrumentation file excludes is copied there too. `--tau_output=-`
+  also no longer stops when LLVM is built with assertions
+  ([#134](https://github.com/ParaToolsInc/SALT-FM/pull/134) by @zbeekman,
+  closes [#120](https://github.com/ParaToolsInc/SALT-FM/issues/120)).
+- Don't instrument a Fortran procedure when one of its instrumentation
+  points is in an included file, or when its `contains`, End, or
+  `return` statement ends in a macro; `saltfm` warns and names the
+  procedure. Before, the output lost code or did not compile. A
+  procedure whose first executable statement ends in a macro now gets
+  its timer
+  ([#137](https://github.com/ParaToolsInc/SALT-FM/pull/137) by @zbeekman,
+  for [#116](https://github.com/ParaToolsInc/SALT-FM/issues/116)).
+- Don't instrument any internal procedure of a Fortran subroutine or
+  function that the selective instrumentation lists exclude, as the
+  README says. Before, only the first internal procedure was skipped.
+  The internal procedures of an excluded main program keep their timers
+  ([#137](https://github.com/ParaToolsInc/SALT-FM/pull/137) by @zbeekman).
+- Keep the `&` when the `;` after a Fortran `return`, `contains`, or
+  End statement is on a continuation line. Before, the output had a
+  line that started with `;`, which the Fortran standard does not allow
+  ([#137](https://github.com/ParaToolsInc/SALT-FM/pull/137) by @zbeekman).
+- Don't add timers to defaulted C++ functions, such as
+  `S::S() = default;`. Before, the output did not compile
+  ([#138](https://github.com/ParaToolsInc/SALT-FM/pull/138) by @zbeekman,
+  closes [#119](https://github.com/ParaToolsInc/SALT-FM/issues/119)).
+- `--lang=c++` and `--lang=c` now set the language that Clang reads C
+  and C++ sources as. Before, `--lang` only chose the instrumentor, so
+  a C++ header named `.h` failed with errors such as
+  `unknown type name 'template'`. `saltfm` also detects the C++
+  extensions that Clang knows, such as `.cxx`, `.hpp`, and `.hh`, reads
+  a `.h` header as C without `--lang`, and drops the linker flags `-L`,
+  `-l`, `-Wl,`, and `-Xlinker` from the compiler flags after `--`
+  ([#145](https://github.com/ParaToolsInc/SALT-FM/pull/145) by @zbeekman,
+  closes [#142](https://github.com/ParaToolsInc/SALT-FM/issues/142),
+  reported by @giltirn).
+- Don't instrument a C or C++ function when SALT-FM cannot place its
+  timer code: an instrumentation point is in an included file, a macro
+  or a directive gives the `;` of a `return` statement, or a `return`
+  statement contains another one. `saltfm` warns in the format of the
+  Fortran warnings, such as
   `[SALT] f.c:3: warning: not instrumenting function 'int f(void)': a macro gives its braces or a return statement`.
-  A warning about `main` says when it gets no setup code, as when its
-  opening brace comes from a macro or an included file. Before, the
-  warning named the file but not the line, took two lines, and did not
-  say that `main` got no setup code.
-- When the selective instrumentation lists exclude a Fortran subroutine
-  or function, none of its internal procedures gets a timer, as the
-  README says. Before, only the first one got no timer; the ones after
-  it got timers. The internal procedures of an excluded main program
-  still get their timers.
-- When the `;` after a Fortran `return`, `contains`, or End statement
-  is on a continuation line, as in `10 return &` and then `; ! c2`, the
-  output keeps the `&` and the lines through that `;` as written.
-  Before, it dropped the `&`, so the `;` started a line, which the
-  Fortran standard does not allow. Flang and gfortran accepted it. A
-  comment after such a statement and a `;`, as `! continued` in
-  `if (x > 0) return; & ! continued`, now stays on its line when the
-  next statement is on a later line. Before, the output dropped it.
-- `saltfm --lang=c++` reads C and C++ sources as C++, and `--lang=c`
-  reads them as C. Before, `--lang` only chose the C and C++
-  instrumentor over the Fortran one, and Clang took the language from
-  the extension, so a C++ header named `.h` failed with errors such as
-  `unknown type name 'template'`. An `-x` in the compiler flags after
-  `--` still sets the language
-  ([#142](https://github.com/ParaToolsInc/SALT-FM/issues/142)).
-- `saltfm` reads sources and headers with the extensions `.cp`,
-  `.cxx`, `.CXX`, `.c++`, `.C++`, `.H`, `.hh`, `.hpp`, and `.hxx` as
-  C++, as Clang does. Before, a run with only such sources stopped
-  with `language not detected` unless given `--lang`. Without
-  `--lang`, `saltfm` now also takes a `.h` header and reads it as C,
-  as Clang does; `--lang=c` or `--lang=c++` chooses, as does an `-x`
-  in the compiler flags after `--`
-  ([#142](https://github.com/ParaToolsInc/SALT-FM/issues/142)).
-- For C and C++, `saltfm` drops the linker flags `-L`, `-l`, `-Wl,`,
-  and `-Xlinker` from the compiler flags after `--`, with the value of
-  a separate `-L`, `-l`, or `-Xlinker`. Before, it kept them, so Clang
-  warned, for example
-  `argument unused during compilation: '-L/usr/lib'`.
-- A C++ `constexpr` or `consteval` function, method, or constructor
-  gets no timer, as timer calls cannot run at compile time. `saltfm`
-  warns when an entry of the selective instrumentation include list
-  names one exactly, not through a wildcard, and the exclude list does
-  not match it. Before, it got a timer with `--tau_instrument_inline`
-  or when the include list matched it, so the output could fail to
-  compile. A function whose `return` statement holds a `constexpr`
-  method, as a lambda can, keeps its timer with
-  `--tau_instrument_inline`
-  ([#147](https://github.com/ParaToolsInc/SALT-FM/issues/147)).
+  A `main` that is not instrumented keeps its setup code where SALT-FM
+  can place it, and the warning says when it cannot
+  ([#140](https://github.com/ParaToolsInc/SALT-FM/pull/140) by @zbeekman,
+  for [#116](https://github.com/ParaToolsInc/SALT-FM/issues/116)).
+- Without `--tau_use_cxx_api`, the timer code of a C or C++ `return`
+  statement ends at the `;` that the compiler reads. Before, a `;` in a
+  literal, a comment, or a lambda cut the statement, such as in
+  `return strcmp(s, ";") == 0;`, and the output did not compile. A
+  `return` statement in a lambda, in a method of a local class, or in a
+  block (`-fblocks`) no longer gets the timer code of the enclosing
+  function
+  ([#140](https://github.com/ParaToolsInc/SALT-FM/pull/140) by @zbeekman).
+- Don't add timers to C++ `constexpr` and `consteval` functions,
+  because timer calls cannot run at compile time. `saltfm` warns only
+  when the selective instrumentation include list names such a function
+  exactly
+  ([#149](https://github.com/ParaToolsInc/SALT-FM/pull/149) by @zbeekman,
+  closes [#147](https://github.com/ParaToolsInc/SALT-FM/issues/147),
+  reported by @giltirn).
 
 ## [0.6.0] - 2026-10-26
 
