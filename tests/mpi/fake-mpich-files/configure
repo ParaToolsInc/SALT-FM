@@ -1,7 +1,7 @@
 #!/bin/sh
-# Stands in for MPICH's configure in the tests of
-# cmake/modules/SALTMPIFiles.cmake, which runs it with sh: fails with
-# CC=false, else writes mpif.h as MPICH's configure does.
+# A stand-in for MPICH's configure. cmake/modules/SALTMPIFiles.cmake
+# runs it with sh in the tests. Fail for CC=false. Otherwise write
+# mpif.h where MPICH's configure writes it.
 for arg in "$@"; do
     if [ "${arg}" = CC=false ]; then
         exit 1

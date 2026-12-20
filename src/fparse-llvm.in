@@ -666,15 +666,19 @@ if $build_uses_salt_flang; then
         fi
     fi
 fi
-# The MPI files that SALT-FM made (#92): its mpif.h comes before the
-# include directories of the build, whose mpif.h can be one that Flang
-# cannot parse, and its module files after the module directories of the
-# build. An explicit --mpi=mpich needs the files, at least mpif.h and the
-# `mpi` module; without them, the default warns and goes on, and a source
-# that uses MPI can fail to parse.
-# --tau_build_uses_salt_flang reads the .mod files of the build's MPI.
-# The directory has no `..`: with `..` in it and in the intrinsic module
-# directory, Flang takes minutes to read the module files.
+# Pass the MPICH files to Flang (#92): mpif.h and the MPI module files
+# that SALT-FM made from the MPICH sources. The directory of SALT-FM's
+# mpif.h comes before the include directories of the user's build,
+# because Flang cannot parse the mpif.h of some MPI installations.
+# SALT-FM's module directory comes after the module directories of the
+# user's build. For an explicit --mpi=mpich, stop with an error unless
+# SALT-FM has mpif.h and the `mpi` module file. Without them, the
+# default only warns, and a source that uses MPI can fail to parse.
+# With --tau_build_uses_salt_flang, Flang reads the .mod files of the
+# MPI of the user's build, and fparse-llvm does not pass the MPICH files.
+# `cd` and `pwd` remove `..` from the directory. With `..` in it and in
+# the intrinsic module directory, Flang needs minutes to read the
+# module files.
 mpi_include=()
 mpi_modules=()
 no_mpi_files=false
@@ -687,8 +691,8 @@ if [[ ${mpi-mpich} == mpich ]]; then
     elif mpi_dir="$(cd "${_SALT_INC_DIR}/../mpi/mpich" 2>/dev/null && pwd)" &&
         [[ -f ${mpi_dir}/include/mpif.h && -f ${mpi_dir}/modules/mpi${_SALT_MOD_SUFFIX} ]]; then
         mpi_include=("-I${mpi_dir}/include")
-        # Flang searches the -J directory after all -I directories, so it
-        # also gets -I, before SALT-FM's module directory
+        # Flang searches the -J directory after all -I directories. Pass
+        # it with -I too, before SALT-FM's module directory.
         prev=
         for arg in ${args[@]+"${args[@]}"}; do
             if [[ ${prev} == -J || ${prev} == -module-dir ]]; then
@@ -707,8 +711,9 @@ if [[ ${mpi-mpich} == mpich ]]; then
         no_mpi_files=true
     fi
 fi
-# Warns, when the default --mpi finds no MPICH files, before a parse or
-# with --show, but not before an exact copy of an excluded source
+# Warn when the default --mpi does not find the MPICH files. Call this
+# before a parse and for --show, but not when fparse-llvm only copies an
+# excluded source.
 function warn_no_mpi_files {
     if $no_mpi_files; then
         echo "WARNING: SALT-FM was built without MPI module support. A Fortran" >&2

@@ -1,9 +1,10 @@
-# Installs the build in BUILD to a fresh PREFIX and checks the MPI files
-# that the Fortran parse reads (#92): the install must have SALT-FM's
-# files from MPICH, but no file that could change a build that uses
-# another MPI: no mpi.mod or other .mod file, no mpi.h, and no MPI
-# library. The installed saltfm must then instrument SRC, which uses the
-# mpi module.
+# Install the build in BUILD to a fresh PREFIX, and check the MPICH
+# files of the install (#92). The MPICH files are mpif.h and the MPI
+# module files that Flang reads when SALT-FM instruments a Fortran
+# source that uses MPI. The install must have them. It must not have a
+# file that can change a build with another MPI: a .mod file, mpi.h, or
+# an MPI library. The installed saltfm must then instrument SRC, a
+# source that uses the `mpi` module.
 #
 # Usage: cmake -DBUILD=<dir> -DPREFIX=<dir> -DSRC=<source>
 #          -P check_mpi_install.cmake
