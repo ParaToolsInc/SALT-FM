@@ -671,20 +671,21 @@ fi
 # mpif.h comes before the include directories of the user's build,
 # because Flang cannot parse the mpif.h of some MPI installations.
 # SALT-FM's module directory comes after the module directories of the
-# user's build. For an explicit --mpi=mpich, stop with an error unless
-# SALT-FM has mpif.h and the `mpi` module file. Without them, the
-# default only warns, and a source that uses MPI can fail to parse.
-# With --tau_build_uses_salt_flang, Flang reads the .mod files of the
-# MPI of the user's build, and fparse-llvm does not pass the MPICH files.
-# `cd` and `pwd` remove `..` from the directory. With `..` in it and in
-# the intrinsic module directory, Flang needs minutes to read the
-# module files.
+# user's build. With --tau_build_uses_salt_flang, Flang reads the .mod
+# files of the MPI of the user's build, and fparse-llvm does not pass
+# the MPICH files. `cd` and `pwd` remove `..` from the directory. With
+# `..` in it and in the intrinsic module directory, Flang needs minutes
+# to read the module files.
 mpi_include=()
 mpi_modules=()
 no_mpi_files=false
+explicit_mpi=false
+if [[ -n ${mpi+set} ]]; then
+    explicit_mpi=true
+fi
 if [[ ${mpi-mpich} == mpich ]]; then
     if $build_uses_salt_flang; then
-        if [[ -n ${mpi+set} ]]; then
+        if $explicit_mpi; then
             echo "WARNING: --mpi=mpich has no effect with --tau_build_uses_salt_flang;" >&2
             echo "  SALT-FM reads the MPI files of the build" >&2
         fi
@@ -703,7 +704,7 @@ if [[ ${mpi-mpich} == mpich ]]; then
             prev="${arg}"
         done
         mpi_modules+=("-I${mpi_dir}/modules")
-    elif [[ -n ${mpi+set} ]]; then
+    elif $explicit_mpi; then
         echo "ERROR: SALT-FM was built without MPICH files. Configure SALT-FM" >&2
         echo "  with -DSALT_MPICH=download, or give --mpi=none." >&2
         exit 1

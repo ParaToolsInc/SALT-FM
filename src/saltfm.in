@@ -360,11 +360,9 @@ if [[ ${tool} == fparse-llvm ]]; then
     # have the MPICH files. The MPICH files are mpif.h and the MPI
     # module files that SALT-FM makes from MPICH. For a missing or empty
     # value, fparse-llvm uses its default.
-    if [[ -n ${mpi+set} || ${expecting_value_of} == mpi ]]; then
-        canonical_value --mpi mpi "" mpich "mpich none"
-        if [[ -n ${mpi-} ]]; then
-            args=("--mpi=${option_value}" "${args[@]}")
-        fi
+    canonical_value --mpi mpi "" mpich "mpich none"
+    if [[ -n ${mpi-} ]]; then
+        args=("--mpi=${option_value}" "${args[@]}")
     fi
     if $build_uses_salt_flang; then
         args=(--tau_build_uses_salt_flang "${args[@]}")
