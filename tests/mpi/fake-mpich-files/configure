@@ -1,11 +1,13 @@
 #!/bin/sh
 # A stand-in for MPICH's configure. cmake/modules/SALTMPIFiles.cmake
-# runs it with sh in the tests. Fail for CC=false. Otherwise write
-# mpif.h where MPICH's configure writes it.
+# runs it with sh in the tests. Fail for CC=false. Exit with status 0
+# and do not write mpif.h for CC=true. Otherwise write mpif.h where
+# MPICH's configure writes it.
 for arg in "$@"; do
-    if [ "${arg}" = CC=false ]; then
-        exit 1
-    fi
+    case "${arg}" in
+        CC=false) exit 1 ;;
+        CC=true) exit 0 ;;
+    esac
 done
 mkdir -p src/binding/fortran/mpif_h
 echo "      integer mpi_comm_world" > src/binding/fortran/mpif_h/mpif.h

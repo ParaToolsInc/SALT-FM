@@ -10,7 +10,8 @@
 # OUT/modules with the suffix SUFFIX, mpif.h to OUT/include, and MPICH's
 # license to OUT. Then write STAMP.
 #
-# When configure fails, warn, touch STAMP, and stop without MPICH files.
+# When configure fails or does not write mpif.h, warn, touch STAMP, and
+# stop without MPICH files.
 # When FC fails on a source for `mpi` or `mpi_f08`, warn and skip the
 # later sources for that module. Without the `mpi` module file, remove
 # OUT. Flang 19 fails a Fortran 2008 check of MPICH's configure.
@@ -64,9 +65,15 @@ execute_process(
   WORKING_DIRECTORY "${WORK}" OUTPUT_FILE "${_log}" ERROR_FILE "${_log}"
   RESULT_VARIABLE _rc)
 set(_fortran "${WORK}/src/binding/fortran")
-if(NOT _rc EQUAL 0 OR NOT EXISTS "${_fortran}/mpif_h/mpif.h")
+set(_failure "")
+if(NOT _rc EQUAL 0)
+  set(_failure "failed with exit status ${_rc}")
+elseif(NOT EXISTS "${_fortran}/mpif_h/mpif.h")
+  set(_failure "did not write mpif.h")
+endif()
+if(NOT _failure STREQUAL "")
   message(WARNING
-    "MPICH configure failed with exit status ${_rc}, so SALT-FM is built "
+    "MPICH configure ${_failure}, so SALT-FM is built "
     "without MPICH files. See ${_log}.")
   file(TOUCH "${STAMP}")
   return()

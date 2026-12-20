@@ -5929,17 +5929,18 @@ if(TEST_FORTRAN)
         LABELS "lang:Fortran;phase:check")
     endforeach()
   endif()
-  # When MPICH's configure fails, SALTMPIFiles.cmake warns and does not
-  # make the MPICH files. When the Flang driver fails on a source for
-  # `mpi` or `mpi_f08`, the script warns and skips the later sources for
-  # that module. Without the `mpi` module file, it removes all MPICH
-  # files. It does not make the files again when the hash of their inputs
-  # is the same, such as after CI restores them from a cache. It makes
-  # them again when an input changes. Each entry is a FORM of
-  # tests/check_salt_mpi_files.cmake, `|`, and the regex that the output
-  # of that script must match.
+  # When MPICH's configure fails or does not write mpif.h,
+  # SALTMPIFiles.cmake warns and does not make the MPICH files. When the
+  # Flang driver fails on a source for `mpi` or `mpi_f08`, the script
+  # warns and skips the later sources for that module. Without the `mpi`
+  # module file, it removes all MPICH files. It does not make the files
+  # again when the hash of their inputs is the same, such as after CI
+  # restores them from a cache. It makes them again when an input
+  # changes. Each entry is a FORM of tests/check_salt_mpi_files.cmake,
+  # `|`, and the regex that the output of that script must match.
   foreach(form_pass
       "configure|MPICH configure failed with exit status 1, so SALT-FM is built without MPICH files"
+      "no_mpif_h|MPICH configure did not write mpif\\.h, so SALT-FM is built without MPICH files"
       "compile|false could not check [^ ]*/mpi_constants.f90, .* built without the mpi module"
       "again|second run:\n[^\n]*MPICH files in [^\n]* are up to date\n"
       "again_cc|second run:\n[^\n]*Running MPICH configure"
@@ -5956,10 +5957,10 @@ if(TEST_FORTRAN)
       PASS_REGULAR_EXPRESSION "${_pass}.*\nstamp: "
       LABELS "lang:Fortran;phase:check")
   endforeach()
-  # The output directory must not exist after either failure. After a
-  # source fails, the script must skip the later sources of that module,
+  # The output directory must not exist after a failure. After a source
+  # fails, the script must skip the later sources of that module,
   # because they can use the module that failed.
-  set_tests_properties(mpich_files_configure PROPERTIES
+  set_tests_properties(mpich_files_configure mpich_files_no_mpif_h PROPERTIES
     FAIL_REGULAR_EXPRESSION "\nout: ")
   set_tests_properties(mpich_files_compile PROPERTIES
     FAIL_REGULAR_EXPRESSION "mpi_sizeofs;\nout: ")
