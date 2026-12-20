@@ -13,6 +13,8 @@
 #   download_fail   download, from a file:// URL of a missing file
 #   tarball         the path of the tarball
 #   tarball_hash    the same, with another SHA-256
+#   flat_tarball    a tarball with configure at its root, without a top
+#                   directory
 #   directory       FAKE
 #   no_configure    a directory without configure
 #   off             OFF
@@ -64,6 +66,10 @@ if(FORM MATCHES "^download")
   endif()
 elseif(FORM MATCHES "^tarball")
   set(SALT_MPICH "${_tarball}")
+elseif(FORM STREQUAL "flat_tarball")
+  set(SALT_MPICH "${DIR}/pack/flat.tar.gz")
+  execute_process(COMMAND ${CMAKE_COMMAND} -E tar czf "${SALT_MPICH}" configure
+    WORKING_DIRECTORY "${DIR}/pack/${_name}" COMMAND_ERROR_IS_FATAL ANY)
 elseif(FORM STREQUAL "directory")
   set(SALT_MPICH "${FAKE}")
 elseif(FORM STREQUAL "no_configure")
