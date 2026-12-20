@@ -5844,6 +5844,7 @@ if(TEST_FORTRAN)
       "download_fail|${_mpi_no_download}[^\n]* set SALT_MPICH=OFF\\.\n${_mpi_none}"
       "tarball|${_mpi_tree}"
       "tarball_hash|warning: [^\n]* has the SHA-256 [0-9a-f]+, not 0+ of .*${_mpi_tree}"
+      "flat_tarball|error: [^\n]* exactly one top directory with configure\\. ${_mpi_stop}"
       "directory|${_mpi_tree}"
       "no_configure|error: [^\n]* is a directory without configure\\. ${_mpi_stop}"
       "off|${_mpi_none}"
