@@ -112,7 +112,7 @@ gives the MPICH source:
 - the path of an unpacked MPICH source directory.
 - `OFF`: no MPI files.
 
-MPICH's `configure` adds many minutes to the build. To skip it, set
+MPICH's `configure` can add many minutes to the build. To skip it, set
 `SALT_MPICH=OFF`.
 
 #### macOS (Homebrew LLVM 23)
@@ -256,8 +256,8 @@ from those of your MPI. The parse does not need the values. The limits:
   turns it off, because Flang 19 fails one of its Fortran 2008 checks.
 - If SALT-FM was built without these files (`SALT_MPICH=OFF`, no
   Python 3, a failed download, a failed MPICH `configure`, or an `mpi`
-  module that failed to compile), the parse warns and reads no MPI
-  files by default, so a source that uses MPI can fail to parse.
+  module that Flang could not check), the parse warns and does not read
+  MPI files by default, so a source that uses MPI can fail to parse.
   `--mpi=mpich` stops with an error, and `--mpi=none` does not warn.
 - With `--tau_build_uses_salt_flang`, the parse reads the MPI files of
   the build, and `--mpi` has no effect.

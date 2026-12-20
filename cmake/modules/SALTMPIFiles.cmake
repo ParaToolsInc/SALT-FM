@@ -66,8 +66,8 @@ execute_process(
 set(_fortran "${WORK}/src/binding/fortran")
 if(NOT _rc EQUAL 0 OR NOT EXISTS "${_fortran}/mpif_h/mpif.h")
   message(WARNING
-    "MPICH configure failed with exit status ${_rc}, so SALT-FM has no MPICH "
-    "files. See ${_log}.")
+    "MPICH configure failed with exit status ${_rc}, so SALT-FM is built "
+    "without MPICH files. See ${_log}.")
   file(TOUCH "${STAMP}")
   return()
 endif()
@@ -86,7 +86,7 @@ file(WRITE "${_fortran}/use_mpi/mpifnoext.h" "${_text}")
 if(NOT EXISTS "${_fortran}/use_mpi_f08/mpi_f08_compile_constants.f90")
   message(WARNING
     "MPICH configure turned off the mpi_f08 module for ${FC}, so SALT-FM "
-    "has no mpi_f08 module. See ${_log}.")
+    "is built without the mpi_f08 module. See ${_log}.")
   set(SALT_MPICH_MPI_F08_SOURCES "")
 endif()
 # Run the Flang driver, because it finds its intrinsic modules on each
@@ -108,7 +108,8 @@ foreach(group mpi mpi_f08)
       RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
     if(NOT _rc EQUAL 0)
       message(WARNING
-        "${FC} could not compile ${_path}, so SALT-FM has no ${group} module:\n${_out}")
+        "${FC} could not check ${_path}, so SALT-FM is built without the "
+        "${group} module:\n${_out}")
       break()
     endif()
   endforeach()
