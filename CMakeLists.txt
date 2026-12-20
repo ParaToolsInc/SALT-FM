@@ -5893,15 +5893,20 @@ if(TEST_FORTRAN)
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND AND _salt_test_flang)
     set(_mpi_build ${SALT_TEST_OUTPUT_DIR}/mpich_build)
-    file(WRITE ${_mpi_build}/cc
+    # CMake writes the wrappers only when it configures this build tree,
+    # so they must not be in test-output/, which the clean targets
+    # remove.
+    set(_mpi_wrappers ${CMAKE_BINARY_DIR}/mpich_build_wrappers)
+    file(WRITE ${_mpi_wrappers}/cc
       "#!/usr/bin/env bash\nexec \"${CMAKE_C_COMPILER}\" \"$@\"\n")
-    file(WRITE ${_mpi_build}/flang
+    file(WRITE ${_mpi_wrappers}/flang
       "#!/usr/bin/env bash\nexec \"${_salt_test_flang}\" \"$@\"\n")
-    execute_process(COMMAND chmod +x ${_mpi_build}/cc ${_mpi_build}/flang
+    execute_process(COMMAND chmod +x ${_mpi_wrappers}/cc ${_mpi_wrappers}/flang
       COMMAND_ERROR_IS_FATAL ANY)
     add_test(NAME mpich_build_configure
       COMMAND ${_mpi_configure} -B ${_mpi_build}/build
-        -DCMAKE_C_COMPILER=${_mpi_build}/cc -D_salt_flang_driver=${_mpi_build}/flang
+        -DCMAKE_C_COMPILER=${_mpi_wrappers}/cc
+        -D_salt_flang_driver=${_mpi_wrappers}/flang
         -DSALT_MPICH=fake-mpich-files
       WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests/mpi)
     add_test(NAME mpich_build_cleanup
@@ -5920,7 +5925,7 @@ if(TEST_FORTRAN)
     foreach(compiler cc flang)
       add_test(NAME mpich_build_rerun_${compiler}
         COMMAND ${CMAKE_COMMAND} -DBUILD=${_mpi_build}/build
-          -DFILE=${_mpi_build}/${compiler}
+          -DFILE=${_mpi_wrappers}/${compiler}
           -P ${CMAKE_SOURCE_DIR}/tests/check_salt_mpi_rerun.cmake)
       set_tests_properties(mpich_build_rerun_${compiler} PROPERTIES
         FIXTURES_REQUIRED "mpich_build;mpich_built" RESOURCE_LOCK mpich_build
