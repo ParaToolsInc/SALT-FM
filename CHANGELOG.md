@@ -14,15 +14,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   them in `include/salt/mpi/mpich`, with MPICH's license. The parse
   reads SALT-FM's `mpif.h`, also when a `-I` directory of the build has
   one that Flang cannot parse; the output keeps the `include` line. The
-  new `--mpi=<mpich|none>` option selects the files; `none` reads no MPI
-  files, as before. The CMake variable `SALT_MPICH` gives the MPICH
+  new `--mpi=<mpich|none>` option selects the files; `none` does not
+  read them, as before. The CMake variable `SALT_MPICH` gives the MPICH
   source: `download` (the default), a tarball, a source directory, or
   `OFF`. The build needs Python 3 for these files. With LLVM 19, there
   is no `mpi_f08` module. If SALT-FM was built without these files
   (`SALT_MPICH=OFF`, no Python 3, a failed download, a failed MPICH
-  `configure`, or an `mpi` module that failed to compile), the parse
-  warns and reads no MPI files by default, `--mpi=mpich` stops with an
-  error, and `--mpi=none` does not warn. With
+  `configure`, or an `mpi` module that Flang could not check), the
+  parse warns and does not read MPI files by default, `--mpi=mpich`
+  stops with an error, and `--mpi=none` does not warn. With
   `--tau_build_uses_salt_flang`, the parse reads the MPI files of the
   build, and `--mpi` has no effect
   ([#92](https://github.com/ParaToolsInc/SALT-FM/issues/92)).

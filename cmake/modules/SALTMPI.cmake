@@ -96,8 +96,9 @@ function(salt_mpi_source var url sha256 dir out)
   file(GLOB configure LIST_DIRECTORIES false "${src}/*/configure")
   list(LENGTH configure count)
   if(NOT count EQUAL 1)
-    message(FATAL_ERROR "${var}=${value} holds no source tree with configure. "
-      "Set ${var} to download, a tarball, a source directory, or OFF.")
+    message(FATAL_ERROR
+      "The tarball of ${var}=${value} does not unpack to one source tree with "
+      "configure. Set ${var} to download, a tarball, a source directory, or OFF.")
   endif()
   cmake_path(GET configure PARENT_PATH tree)
   set(${out} "${tree}" PARENT_SCOPE)
