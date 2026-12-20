@@ -749,16 +749,14 @@ if(MLIR_FOUND AND Flang_FOUND)
   endif()
   set(_salt_mpich_stamp ${_salt_mpich_work}/files.stamp)
   if(_salt_mpich_src)
+    set(_salt_mpich_compilers ${_salt_test_flang} ${CMAKE_C_COMPILER})
     add_custom_command(OUTPUT ${_salt_mpich_stamp}
       COMMAND ${CMAKE_COMMAND} -DSRC=${_salt_mpich_src} -DWORK=${_salt_mpich_work}/build
         -DOUT=${_salt_mpich_dir} -DFC=${_salt_test_flang} -DCC=${CMAKE_C_COMPILER}
         -DPYTHON=${Python3_EXECUTABLE} -DSUFFIX=${SALT_MOD_SUFFIX}
         -DSTAMP=${_salt_mpich_stamp}
         -P ${CMAKE_SOURCE_DIR}/cmake/modules/SALTMPIFiles.cmake
-      DEPENDS ${_salt_mpich_src}/configure
-        # Run the command again when a compiler changes at the same
-        # path, such as after an upgrade
-        ${_salt_test_flang} ${CMAKE_C_COMPILER}
+      DEPENDS ${_salt_mpich_src}/configure ${_salt_mpich_compilers}
         ${CMAKE_SOURCE_DIR}/cmake/modules/SALTMPI.cmake
         ${CMAKE_SOURCE_DIR}/cmake/modules/SALTMPIFiles.cmake
       COMMENT "Making the MPICH files of the Fortran parse; MPICH's configure can take many minutes"
