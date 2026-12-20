@@ -769,6 +769,11 @@ if(MLIR_FOUND AND Flang_FOUND)
     file(REMOVE_RECURSE ${_salt_mpich_dir} ${_salt_mpich_stamp})
   endif()
 
+  # fparse-llvm uses the MPICH files that it finds in the install.
+  # Remove those of an earlier install, because install(DIRECTORY) does
+  # not remove files.
+  install(CODE "file(REMOVE_RECURSE
+    \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_INCLUDEDIR}/salt/mpi\")")
   # The salt include directory has the Flang intrinsic module files and
   # the MPICH files.
   install(DIRECTORY ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_INCLUDEDIR}/salt
