@@ -5940,8 +5940,8 @@ if(TEST_FORTRAN)
   # tests/check_salt_mpi_files.cmake, `|`, and the regex that the output
   # of that script must match.
   foreach(form_pass
-      "configure|MPICH configure failed with exit status 1, so SALT-FM has no MPICH files"
-      "compile|false could not compile [^ ]*/mpi_constants.f90, so SALT-FM has no mpi module"
+      "configure|MPICH configure failed with exit status 1, so SALT-FM is built without MPICH files"
+      "compile|false could not check [^ ]*/mpi_constants.f90, .* built without the mpi module"
       "again|second run:\n[^\n]*MPICH files in [^\n]* are up to date\n"
       "again_cc|second run:\n[^\n]*Running MPICH configure"
       "again_cc_version|second run:\n[^\n]*Running MPICH configure")
