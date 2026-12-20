@@ -5,6 +5,7 @@
 # `stamp: <file>` when the stamp file of SALTMPIFiles.cmake exists, and
 # `out: <dir>` when its output directory exists. FORM is one of:
 #   configure  configure fails
+#   no_mpif_h  configure exits with status 0 and does not write mpif.h
 #   compile    configure works; the Flang driver fails
 #   again      compile, then print `second run:` and repeat the run
 #   again_cc   the same, the second time with another C compiler
@@ -21,6 +22,8 @@ foreach(arg FORM FAKE DIR)
 endforeach()
 if(FORM STREQUAL "configure")
   set(_cc false)
+elseif(FORM STREQUAL "no_mpif_h")
+  set(_cc true)
 elseif(FORM MATCHES "^(compile|again|again_cc|again_cc_version)$")
   set(_cc cc)
 else()
