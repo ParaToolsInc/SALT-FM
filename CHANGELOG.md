@@ -21,7 +21,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is no `mpi_f08` module. If SALT-FM was built without these files
   (`SALT_MPICH=OFF`, no Python 3, a failed download, a failed MPICH
   `configure`, or an `mpi` module that Flang could not check), the
-  parse warns and does not read MPI files by default, `--mpi=mpich`
+  parse warns and continues without them by default, `--mpi=mpich`
   stops with an error, and `--mpi=none` does not warn. With
   `--tau_build_uses_salt_flang`, the parse reads the MPI files of the
   build, and `--mpi` has no effect

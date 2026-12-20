@@ -7,11 +7,10 @@
 # that the function sets, or `source tree: none`. Stop with an error
 # when that tree does not have configure. FORM is one of:
 #   download        download, from a file:// URL of the tarball
-#   download_again  the same, then again from a URL whose file does not
-#                   exist, with the tarball already in DIR
+#   download_again  the same, then again from a URL of a missing file,
+#                   with the tarball already in DIR
 #   download_hash   download, with another SHA-256
-#   download_fail   download, from a file:// URL whose file does not
-#                   exist
+#   download_fail   download, from a file:// URL of a missing file
 #   tarball         the path of the tarball
 #   tarball_hash    the same, with another SHA-256
 #   directory       FAKE
