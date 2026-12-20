@@ -249,7 +249,8 @@ the build comes before SALT-FM's modules. The output keeps each
 own MPI. To parse without these files, give `--mpi=none`.
 
 The values of the MPI constants are those of MPICH, which can differ
-from those of your MPI. The parse does not need the values. The limits:
+from those of your MPI. Flang checks the source with these values, but
+SALT-FM does not write them to its output. The limits:
 
 - Code compiled with `-fdefault-integer-8` is not supported.
 - With LLVM 19, SALT-FM has no `mpi_f08` module: MPICH's `configure`
