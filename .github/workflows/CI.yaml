@@ -117,6 +117,11 @@ jobs:
             build/mpich/build/mods
             build/mpich/files.stamp
           key: ${{ steps.mpich-files.outputs.cache-primary-key }}
+      # A failed MPICH download only warns, and CMake then does not add
+      # the tests that read the MPICH files. Fail here, so that a job
+      # cannot pass without those tests.
+      - name: Require the MPICH files
+        run: test -f build/include/salt/mpi/mpich/modules/mpi.saltmod
       - name: Run Tests
         working-directory: build
         run: |
