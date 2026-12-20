@@ -1,11 +1,11 @@
-# Runs salt_mpi_source() of cmake/modules/SALTMPI.cmake for each form of
-# SALT_MPICH, in a fresh directory DIR. The source tree is FAKE, which
-# has a configure file; the script packs it into a tarball, whose SHA-256
-# the function expects unless FORM says otherwise. The script prints
-# each warning and error of the function on one line, as `warning: ` or
-# `error: ` and the text, and then `source tree: <dir>` for the tree
-# that the function gives, which must have configure, or
-# `source tree: none`. FORM is one of:
+# Run salt_mpi_source() of cmake/modules/SALTMPI.cmake for form FORM of
+# SALT_MPICH, in a fresh directory DIR. FAKE is a source tree with a
+# configure file. Pack FAKE into a tarball, and pass the SHA-256 of the
+# tarball to the function, unless FORM says otherwise. Print each
+# warning and error of the function on one line: `warning: ` or
+# `error: `, then the text. Then print `source tree: <dir>` for the tree
+# that the function sets, or `source tree: none`. Stop with an error
+# when that tree does not have configure. FORM is one of:
 #   download        download, from a file:// URL of the tarball
 #   download_again  the same, then again from a URL of no file, with
 #                   the tarball already in DIR
@@ -28,8 +28,8 @@ foreach(arg FORM FAKE DIR)
 endforeach()
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/modules/SALTMPI.cmake)
 
-# CMake wraps the text of a warning or an error over lines; print it on
-# one line, so that a test can match it
+# CMake wraps the text of a warning or an error over lines. Print it on
+# one line, for a test to match.
 function(message mode)
   if(mode STREQUAL "WARNING" OR mode STREQUAL "FATAL_ERROR")
     string(CONCAT text ${ARGN})
@@ -53,7 +53,8 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E tar czf "${_tarball}" "${_name}"
   WORKING_DIRECTORY "${DIR}/pack" COMMAND_ERROR_IS_FATAL ANY)
 file(SHA256 "${_tarball}" _sha256)
 set(_url "file://${_tarball}")
-# The same file name, as salt_mpi_source() names the download after it
+# Keep the file name, because salt_mpi_source() names the download after
+# the file name in the URL
 set(_no_url "file://${DIR}/none/${_name}.tar.gz")
 
 if(FORM MATCHES "^download")

@@ -1,12 +1,12 @@
-# Runs cmake/modules/SALTMPIFiles.cmake on the fake MPICH source tree
-# FAKE, in a fresh directory DIR, with `false` as the Flang driver, and
-# checks that it goes on after a failure. The script prints the output
-# of SALTMPIFiles.cmake with each warning on one line, and then
-# `stamp: <file>` when SALTMPIFiles.cmake wrote its stamp file, and
+# Run cmake/modules/SALTMPIFiles.cmake on the fake MPICH source tree
+# FAKE, in a fresh directory DIR, with `false` as the Flang driver. Stop
+# with an error when SALTMPIFiles.cmake fails. Print the output of
+# SALTMPIFiles.cmake with each warning on one line. Then print
+# `stamp: <file>` when the stamp file of SALTMPIFiles.cmake exists, and
 # `out: <dir>` when its output directory exists. FORM is one of:
 #   configure  configure fails
-#   compile    configure works; each compile fails
-#   again      compile, then `second run:` and compile again
+#   compile    configure works; the Flang driver fails
+#   again      compile, then print `second run:` and repeat the run
 #   again_cc   the same, the second time with another C compiler
 #   again_cc_version  the same, with the same C compiler path and
 #              another version
@@ -51,7 +51,8 @@ foreach(cc IN LISTS _runs)
       -DFC=false -DCC=${cc} -DPYTHON=python3 -DSUFFIX=.saltmod -DSTAMP=${_stamp}
       -P ${CMAKE_CURRENT_LIST_DIR}/../cmake/modules/SALTMPIFiles.cmake
     RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
-  # CMake wraps the text of a warning over lines
+  # CMake wraps the text of a warning over lines. Print it on one line,
+  # for a test to match.
   string(REGEX REPLACE "\n  +" " " _out "${_out}")
   message("${_out}")
   if(NOT _rc EQUAL 0)

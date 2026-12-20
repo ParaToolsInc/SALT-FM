@@ -127,13 +127,14 @@ function usage {
     echo "$_USAGE"
 }
 
-# Sets `option_value` to the canonical value of option `$1`. The value
-# comes from variable `$2` if it is set, else from environment variable
-# `$3`, unless `$3` is empty. An empty value gives the default `$4`. Any
-# other value must match one of the space-separated values in `$5`, in
-# any case, and gives that value as `$5` writes it; else this stops with
-# an error and the usage. Warns when the option ends the arguments
-# without its value.
+# Set `option_value` to the canonical value of option `$1`. Read the
+# value from the variable named `$2` if it is set. Otherwise read it
+# from the environment variable named `$3`, unless `$3` is empty. For an
+# empty value, use the default `$4`. Any other value must match one of
+# the space-separated values in `$5`, in any letter case. The canonical
+# value is the matching value, spelled as in `$5`. When the value does
+# not match, print an error and the usage, and exit. Warn when the
+# option ends the arguments without its value.
 function canonical_value {
     local name="$1"
     local value="${!2-}"
@@ -354,8 +355,11 @@ if [[ ${tool} == fparse-llvm ]]; then
     canonical_value --tau_parse_excluded_modules parse_excluded_modules SALT_PARSE_EXCLUDED_MODULES \
         modules-only "off modules-only submodules-and-modules"
     args=("--tau_parse_excluded_modules=${option_value}" "${args[@]}")
-    # Only with a value, as an explicit --mpi=mpich needs the MPICH files;
-    # a missing or empty value is the default of fparse-llvm
+    # Pass --mpi only when the user gave a value. For an explicit
+    # --mpi=mpich, fparse-llvm stops with an error when SALT-FM does not
+    # have the MPICH files. The MPICH files are mpif.h and the MPI
+    # module files that SALT-FM makes from MPICH. For a missing or empty
+    # value, fparse-llvm uses its default.
     if [[ -n ${mpi+set} || ${expecting_value_of} == mpi ]]; then
         canonical_value --mpi mpi "" mpich "mpich none"
         if [[ -n ${mpi-} ]]; then

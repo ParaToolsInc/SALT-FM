@@ -1,6 +1,8 @@
-# Touches FILE, a compiler that the rule of the MPICH files runs, and
-# builds the target of that rule, salt-mpich-files, in build tree BUILD.
-# The build prints `Making the MPICH files` only when the rule runs.
+# The MPICH files are mpif.h and the MPI module files that SALT-FM
+# makes from MPICH. Touch FILE, a compiler that their build rule
+# depends on. Then build the target of that rule, salt-mpich-files, in
+# build tree BUILD. The build prints `Making the MPICH files` only when
+# the rule runs.
 #
 # Usage: cmake -DBUILD=<dir> -DFILE=<file> -P check_salt_mpi_rerun.cmake
 

@@ -29,16 +29,15 @@ jobs:
             echo "Working directory: $(pwd)"
             echo "Working directory contents:"
             ls -la
-      # MPICH's configure, which writes the sources of the MPI modules
-      # that the Fortran parse reads, needs Python 3
+      # MPICH's configure needs Python 3 to write the sources of the
+      # `mpi` and `mpi_f08` modules.
       - name: Install Python 3
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends python3
-      # The pinned MPICH tarball, cached under its SHA-256, where the
-      # build downloads it; the build does not download it again. The
-      # Flang version is for the key of the MPI files, as an image tag
-      # can get a new LLVM release.
+      # Cache the MPICH tarball that SALT-FM pins, under its SHA-256.
+      # CMake does not download a tarball that is already in build/mpich
+      # with that SHA-256.
       - name: Get the SHA-256 of the MPICH tarball and the Flang version
         id: mpich
         run: |
@@ -53,9 +52,13 @@ jobs:
         with:
           path: build/mpich/mpich-*.tar.gz
           key: mpich-${{ steps.mpich.outputs.sha256 }}
-      # The MPI files that the build makes from MPICH, which take many
-      # minutes. Their stamp file holds a hash of their inputs; with the
-      # same hash, the build does not make them again.
+      # Cache the MPICH files: mpif.h and the MPI module files that the
+      # build makes from the MPICH sources. Flang reads them when SALT-FM
+      # instruments a Fortran source that uses MPI. files.stamp records a
+      # hash of the inputs of the MPICH files. When the hash is the same,
+      # the build does not run MPICH's configure again. The key includes
+      # the Flang version, because a rebuilt image can have a newer LLVM
+      # release under the same tag.
       - name: Restore the MPICH files
         id: mpich-files
         uses: actions/cache/restore@v4
@@ -66,8 +69,9 @@ jobs:
             build/mpich/files.stamp
           key: >-
             mpich-files-${{ runner.os }}-${{ matrix.image }}-${{ steps.mpich.outputs.flang }}-${{ steps.mpich.outputs.sha256 }}-${{ hashFiles('cmake/modules/SALTMPI*.cmake') }}
-      # Require MLIR, Flang, and Python 3 so the Fortran and MPI tests
-      # cannot drop out.
+      # Require MLIR, Flang, and Python 3. Without MLIR or Flang, CMake
+      # does not add the Fortran tests. Without Python 3, it does not add
+      # the tests that read the MPICH files.
       - name: Configure SALT-FM
         run: >
           cmake -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
@@ -91,16 +95,17 @@ jobs:
               exit 1
             fi
           fi
-      # Saved now, as a cache that is saved at the end of the job is saved
-      # only when every step passed
+      # Save the tarball here, before the tests. `actions/cache` saves at
+      # the end of the job, and only when every step passed.
       - name: Save the MPICH tarball
         if: steps.mpich-tarball.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: build/mpich/mpich-*.tar.gz
           key: ${{ steps.mpich-tarball.outputs.cache-primary-key }}
-      # Not without the `mpi` module, as after a failed MPICH configure:
-      # the key would then never get the files of a build that works
+      # Don't save a cache without the `mpi` module file, such as after
+      # MPICH's configure failed. GitHub does not update a saved cache,
+      # and a later build that works could not replace it under this key.
       - name: Save the MPICH files
         if: >-
           steps.mpich-files.outputs.cache-hit != 'true' &&

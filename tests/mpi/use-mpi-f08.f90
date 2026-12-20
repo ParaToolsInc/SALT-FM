@@ -1,6 +1,6 @@
-! Uses the mpi_f08 module that SALT-FM makes from MPICH (#92), with
-! keyword arguments and without the optional ierror, which need its
-! explicit interfaces
+! Use the `mpi_f08` module that SALT-FM makes from MPICH (#92). The
+! calls with keyword arguments and without the optional `ierror` need
+! the explicit interfaces of the module.
 program use_mpi_f08
   use mpi_f08
   implicit none

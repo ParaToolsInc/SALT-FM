@@ -45,8 +45,9 @@ jobs:
             echo "LLVM_VERSION=$(brew list --versions llvm | tr ' ' -)"
           } >> "$GITHUB_OUTPUT"
 
-      # The pinned MPICH tarball, cached under its SHA-256, where the
-      # build downloads it; the build does not download it again
+      # Cache the MPICH tarball that SALT-FM pins, under its SHA-256.
+      # CMake does not download a tarball that is already in build/mpich
+      # with that SHA-256.
       - name: Get the SHA-256 of the MPICH tarball
         id: mpich
         run: >
@@ -58,10 +59,14 @@ jobs:
         with:
           path: build/mpich/mpich-*.tar.gz
           key: mpich-${{ steps.mpich.outputs.sha256 }}
-      # The MPI files that the build makes from MPICH, which take many
-      # minutes. Their stamp file holds a hash of their inputs; with the
-      # same hash, the build does not make them again. The hash has the
-      # versions of Flang and Clang, which Homebrew updates separately.
+      # Cache the MPICH files: mpif.h and the MPI module files that the
+      # build makes from the MPICH sources. Flang reads them when SALT-FM
+      # instruments a Fortran source that uses MPI. files.stamp records a
+      # hash of the inputs of the MPICH files. When the hash is the same,
+      # the build does not run MPICH's configure again. Making the MPICH
+      # files takes several minutes on this runner. The key includes the
+      # versions of the `flang` and `llvm` formulae, because Homebrew can
+      # rebuild one formula without the other.
       - name: Restore the MPICH files
         id: mpich-files
         uses: actions/cache/restore@v4
@@ -73,16 +78,15 @@ jobs:
           key: >-
             mpich-files-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.FLANG_VERSION }}-${{ steps.paths.outputs.LLVM_VERSION }}-${{ steps.mpich.outputs.sha256 }}-${{ hashFiles('cmake/modules/SALTMPI*.cmake') }}
 
-      # Only CC/CXX are pinned to Homebrew LLVM. CMAKE_PREFIX_PATH,
-      # CMAKE_OSX_SYSROOT, and -stdlib=libc++ are intentionally left
-      # for SALT-FM's macOS auto-detect logic to populate so this CI leg
-      # actually exercises the path the README recommends; if
-      # auto-detect breaks, the configure-time <ryml_all.hpp> probe
-      # should fail fast here. Requiring MLIR and Flang (find_package(Flang)
-      # only runs once MLIR is found) stops the Fortran tests from
-      # silently dropping out. Requiring Python 3, which MPICH's
-      # configure needs for the MPI files of the Fortran parse, does the
-      # same for the MPI tests.
+      # Set only the C and C++ compilers, to those of Homebrew LLVM.
+      # Don't set CMAKE_PREFIX_PATH, CMAKE_OSX_SYSROOT, or -stdlib=libc++
+      # here. CMakeLists.txt sets them on macOS, and this job tests that
+      # code. The README says that users do not need to set
+      # CMAKE_PREFIX_PATH or CMAKE_OSX_SYSROOT. If that code breaks, the
+      # configure step fails when it cannot compile <ryml_all.hpp>.
+      # Require MLIR, Flang, and Python 3. Without MLIR or Flang, CMake
+      # does not add the Fortran tests. Without Python 3, it does not add
+      # the tests that read the MPICH files.
       - name: Configure SALT-FM (no TAU)
         run: >
           cmake -G Ninja -S . -B build
@@ -110,16 +114,17 @@ jobs:
             fi
           fi
 
-      # Saved now, as a cache that is saved at the end of the job is saved
-      # only when every step passed
+      # Save the tarball here, before the tests. `actions/cache` saves at
+      # the end of the job, and only when every step passed.
       - name: Save the MPICH tarball
         if: steps.mpich-tarball.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: build/mpich/mpich-*.tar.gz
           key: ${{ steps.mpich-tarball.outputs.cache-primary-key }}
-      # Not without the `mpi` module, as after a failed MPICH configure:
-      # the key would then never get the files of a build that works
+      # Don't save a cache without the `mpi` module file, such as after
+      # MPICH's configure failed. GitHub does not update a saved cache,
+      # and a later build that works could not replace it under this key.
       - name: Save the MPICH files
         if: >-
           steps.mpich-files.outputs.cache-hit != 'true' &&

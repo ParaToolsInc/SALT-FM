@@ -1,5 +1,5 @@
-! Includes mpif.h, which SALT-FM makes from MPICH (#92); without it,
-! MPI_COMM_WORLD has no type
+! Include the mpif.h that SALT-FM makes from MPICH (#92). The program
+! needs its declaration of `mpi_comm_world`, because of `implicit none`.
 program include_mpif
   implicit none
   include 'mpif.h'

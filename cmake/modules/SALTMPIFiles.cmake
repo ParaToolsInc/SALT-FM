@@ -1,22 +1,28 @@
-# SALTMPIFiles.cmake -- Makes the MPICH files that the Fortran parse
-# reads (#92), at build time.
+# SALTMPIFiles.cmake -- Make the MPICH files at build time (#92). The
+# MPICH files are mpif.h and the MPI module files that Flang reads when
+# SALT-FM instruments a Fortran source that uses MPI.
 #
-# Runs MPICH's configure from source tree SRC in a fresh WORK directory,
+# Run MPICH's configure from source tree SRC in a fresh WORK directory,
 # with Flang driver FC and C compiler CC. configure writes mpif.h and,
-# with PYTHON, the sources of the Fortran modules. FC then compiles the
-# sources of `mpi` and `mpi_f08`, with the modules that they use, and
-# the module files go to OUT/modules with the suffix SUFFIX. mpif.h goes
-# to OUT/include, and MPICH's license to OUT. Then the script writes
-# STAMP. When configure or a compile fails, the script warns, and OUT
-# lacks the files that failed; without the `mpi` module, there is no
-# OUT. Flang 19 fails a Fortran 2008 check of MPICH's configure, which
-# then makes no `mpi_f08` sources; the script then warns.
+# with PYTHON, the sources of the Fortran modules. Run FC with
+# `-fsyntax-only` on the sources of `mpi`, `mpi_f08`, and the modules
+# that they use, to write their module files. Copy the module files to
+# OUT/modules with the suffix SUFFIX, mpif.h to OUT/include, and MPICH's
+# license to OUT. Then write STAMP.
 #
-# STAMP holds a hash of the inputs: SRC's configure, FC and CC and their
-# versions, SUFFIX, and these scripts. When the files in OUT (unless the
-# `mpi` module failed) and WORK/mods are there and STAMP holds the same
-# hash, the script only touches STAMP, so a CI cache of these files and
-# STAMP skips MPICH's configure.
+# When configure fails, warn, touch STAMP, and stop without MPICH files.
+# When FC fails on a source for `mpi` or `mpi_f08`, warn and skip the
+# later sources for that module. Without the `mpi` module file, remove
+# OUT. Flang 19 fails a Fortran 2008 check of MPICH's configure.
+# configure then does not write the `mpi_f08` sources, and the script
+# warns.
+#
+# STAMP records a hash of the inputs: SRC's configure, FC and CC and
+# their versions, SUFFIX, SALTMPI.cmake, and this script. When STAMP has
+# the same hash, and WORK/mods and OUT/include/mpif.h exist, only touch
+# STAMP. OUT need not exist when WORK/mods does not have the `mpi`
+# module file. A CI cache of these files and STAMP then skips MPICH's
+# configure.
 #
 # Usage: cmake -DSRC=<dir> -DWORK=<dir> -DOUT=<dir> -DFC=<flang>
 #          -DCC=<cc> -DPYTHON=<python3> -DSUFFIX=<suffix> -DSTAMP=<file>
@@ -68,8 +74,9 @@ endif()
 file(COPY "${_fortran}/mpif_h/mpif.h" DESTINATION "${OUT}/include")
 file(COPY "${SRC}/COPYRIGHT" DESTINATION "${OUT}")
 
-# MPICH's build makes mpifnoext.h, which the `mpi` module sources include,
-# from mpif.h with `sed -e 's/^C/\!/g' -e '/EXTERNAL/d' -e '/PMPI_/d'`
+# mpi_constants.f90 includes mpifnoext.h. MPICH's build makes it from
+# mpif.h with `sed -e 's/^C/\!/g' -e '/EXTERNAL/d' -e '/PMPI_/d'`. Do
+# the same here.
 file(READ "${_fortran}/mpif_h/mpif.h" _text)
 string(REGEX REPLACE "\nC" "\n!" _text "\n${_text}")
 string(REGEX REPLACE "\n[^\n]*(EXTERNAL|PMPI_)[^\n]*" "" _text "${_text}")
@@ -82,10 +89,11 @@ if(NOT EXISTS "${_fortran}/use_mpi_f08/mpi_f08_compile_constants.f90")
     "has no mpi_f08 module. See ${_log}.")
   set(SALT_MPICH_MPI_F08_SOURCES "")
 endif()
-# The Flang driver finds its intrinsic modules on each LLVM version, as
-# `flang -fc1 -module-suffix` does not for `use, intrinsic` before LLVM
-# 23. The module files differ only in name from the SUFFIX files, and
-# need the intrinsic modules that SALT-FM copies from this Flang.
+# Run the Flang driver, because it finds its intrinsic modules on each
+# LLVM version. Before LLVM 23, `flang -fc1 -module-suffix` does not
+# find them for `use, intrinsic`. The .mod files that the driver writes
+# have the same content as files written with SUFFIX. To read them,
+# Flang needs the intrinsic modules that SALT-FM copies from this Flang.
 foreach(group mpi mpi_f08)
   string(TOUPPER "${group}" upper)
   foreach(source IN LISTS SALT_MPICH_${upper}_SOURCES)
@@ -110,7 +118,7 @@ foreach(mod IN LISTS _mods)
   cmake_path(GET mod STEM name)
   configure_file("${mod}" "${OUT}/modules/${name}${SUFFIX}" COPYONLY)
 endforeach()
-# The parse reads none of the files without the `mpi` module
+# fparse-llvm does not use the MPICH files without the `mpi` module file
 if(NOT EXISTS "${WORK}/mods/mpi.mod")
   file(REMOVE_RECURSE "${OUT}")
 endif()

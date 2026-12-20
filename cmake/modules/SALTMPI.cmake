@@ -1,28 +1,34 @@
-# SALTMPI.cmake -- The MPI files that the Fortran parse reads (#92).
+# SALTMPI.cmake -- Find the MPI sources for SALT-FM's MPI files (#92).
 #
-# Flang cannot read the `mpi.mod` files of an MPI that another compiler
-# built, so SALT-FM makes its own from the MPI sources: the `mpi` and
-# `mpi_f08` modules, the modules that they use, and `mpif.h`. This file
-# records the pinned release of each MPI implementation, and finds its
-# source tree. SALTMPIFiles.cmake makes the files.
+# The MPI files are `mpif.h` and the module files of `mpi`, `mpi_f08`,
+# and the modules that they use. Flang reads them when SALT-FM
+# instruments a Fortran source that uses MPI. SALT-FM makes its own MPI
+# files from the sources of an MPI implementation, because Flang cannot
+# read an `mpi.mod` file that another compiler wrote. The MPICH files
+# are the MPI files from the MPICH sources. This file records the MPICH
+# release that SALT-FM pins, and finds an MPI source tree.
+# SALTMPIFiles.cmake makes the MPICH files.
 
-# MPICH, from https://www.mpich.org/downloads/; the SHA-256 is the one
-# that the GitHub release of pmodels/mpich gives
+# The MPICH release, from https://www.mpich.org/downloads/. The SHA-256
+# is the digest of the same tarball in the GitHub release of
+# pmodels/mpich.
 set(SALT_MPICH_VERSION 5.0.2)
 set(SALT_MPICH_URL
   "https://www.mpich.org/static/downloads/${SALT_MPICH_VERSION}/mpich-${SALT_MPICH_VERSION}.tar.gz")
 set(SALT_MPICH_SHA256 928c2f18d350a91443fe8024ad01ce2c6009e9c551e0a73e797fc567f119137d)
 
-# The MPICH configure options that make mpif.h and the sources of the
-# Fortran modules; SALT-FM builds no MPICH library. Without hwloc,
-# configure adds no `-framework` flags on macOS, which Flang refuses.
+# The options of MPICH's configure. SALT-FM needs only mpif.h and the
+# sources of the Fortran modules, and does not build an MPICH library.
+# With hwloc, configure adds `-framework` flags on macOS, and Flang
+# refuses them.
 set(SALT_MPICH_CONFIGURE_ARGS
   --with-device=ch3:nemesis --with-pm=no --with-datatype-engine=dataloop
   --with-hwloc=no --disable-romio)
 
-# The sources of the modules `mpi` and `mpi_f08`, under
-# src/binding/fortran of the MPICH source or build tree, each after the
-# modules that it uses
+# The sources of the `mpi` and `mpi_f08` modules and of the modules that
+# they use. The paths are relative to src/binding/fortran in the MPICH
+# source tree or build tree. Each source follows the sources of the
+# modules that it uses.
 set(SALT_MPICH_MPI_SOURCES
   use_mpi/mpi_constants.f90 use_mpi/mpi_sizeofs.f90 use_mpi/mpi_base.f90
   use_mpi/pmpi_base.f90 use_mpi/mpi.f90)
@@ -34,15 +40,17 @@ set(SALT_MPICH_MPI_F08_SOURCES
 
 # salt_mpi_source(<var> <url> <sha256> <dir> <out>)
 #
-# Sets <out> to the MPI source tree that cache variable <var> gives:
+# Set <out> to the MPI source tree that cache variable <var> selects:
 #   download          the tarball at <url>, downloaded into <dir>
 #   <tarball>         a local tarball
-#   <directory>       a source tree, which has `configure`
-#   OFF               none; <out> is empty
-# The function unpacks a tarball into <dir>/src. A tarball whose SHA-256
-# is not <sha256> gets a warning. When the download fails, the function
-# warns and sets <out> to empty. Any other value stops with an error, as
-# salt_mpi_check_source() gives.
+#   <directory>       a source tree that has `configure`
+#   OFF               no source tree; <out> is empty
+# Unpack a tarball into <dir>/src. Warn when a local tarball does not
+# have the SHA-256 <sha256>, and use it anyway. When the download fails,
+# or the downloaded file does not have that SHA-256, warn and set <out>
+# to empty. Stop with an error when a tarball does not have exactly one
+# top directory with `configure`. For any other value of <var>, stop
+# with the error of salt_mpi_check_source().
 function(salt_mpi_source var url sha256 dir out)
   set(${out} "" PARENT_SCOPE)
   salt_mpi_check_source(${var})
@@ -97,11 +105,11 @@ endfunction()
 
 # salt_mpi_check_source(<var>)
 #
-# Stops with an error unless cache variable <var> is download, OFF, the
-# path of a file, or a directory that has `configure`: the forms that
-# salt_mpi_source() takes. Unlike salt_mpi_source(), this needs no
-# network and unpacks nothing, so a build that makes no MPI files can
-# still check the path.
+# Stop with an error unless cache variable <var> has a form that
+# salt_mpi_source() accepts. The forms are download, OFF, the path of a
+# file, and a directory that has `configure`. Unlike salt_mpi_source(),
+# this function does not download or unpack anything. A configure step
+# that cannot make the MPI files can still check the path.
 function(salt_mpi_check_source var)
   set(value "${${var}}")
   set(stop "Set ${var} to download, a tarball, a source directory, or OFF.")
@@ -118,9 +126,10 @@ endfunction()
 
 # _salt_mpi_download(<var> <url> <sha256> <tarball> <ok>)
 #
-# Downloads <url> to <tarball>, unless <tarball> already has SHA-256
-# <sha256>, for salt_mpi_source(). Sets <ok> to whether <tarball> then
-# has it; when not, warns and removes <tarball>.
+# Download <url> to <tarball> for salt_mpi_source(), unless <tarball>
+# already has the SHA-256 <sha256>. Set <ok> to whether <tarball> then
+# has that SHA-256. When it does not, remove <tarball> and warn. The
+# warning names cache variable <var>.
 function(_salt_mpi_download var url sha256 tarball ok)
   set(${ok} TRUE PARENT_SCOPE)
   if(EXISTS "${tarball}")
@@ -130,7 +139,7 @@ function(_salt_mpi_download var url sha256 tarball ok)
     endif()
   endif()
   message(STATUS "Downloading ${url}")
-  # A stalled network warns, as a failed download does
+  # Without a timeout, a stalled download blocks the configure step
   file(DOWNLOAD "${url}" "${tarball}" STATUS status INACTIVITY_TIMEOUT 60)
   list(GET status 0 code)
   list(GET status 1 reason)
