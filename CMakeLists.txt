@@ -4615,9 +4615,8 @@ if(TEST_FORTRAN)
   set_tests_properties(fparse_flang_exe_missing_recorded PROPERTIES
     ENVIRONMENT "SALT_FORTRAN_VERBOSE=1")
   # PATH starts with a directory that has the driver that CMake found,
-  # as `flang`. The test then does not depend on the PATH of the caller,
-  # which can have no Flang driver, or another `flang` first, such as a
-  # compiler wrapper of Spack.
+  # as `flang`. Therefore, the test does not depend on the PATH that
+  # ctest inherits, which may not have a working `flang`.
   if(_salt_test_flang)
     file(MAKE_DIRECTORY ${_fx_dir}/found)
     file(CREATE_LINK ${_salt_test_flang} ${_fx_dir}/found/flang SYMBOLIC)
