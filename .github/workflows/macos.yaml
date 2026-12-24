@@ -55,7 +55,7 @@ jobs:
           cmake/modules/SALTMPI.cmake >> "$GITHUB_OUTPUT"
       - name: Restore the MPICH tarball
         id: mpich-tarball
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: build/mpich/mpich-*.tar.gz
           key: mpich-${{ steps.mpich.outputs.sha256 }}
@@ -69,7 +69,7 @@ jobs:
       # rebuild one formula without the other.
       - name: Restore the MPICH files
         id: mpich-files
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
             build/include/salt/mpi
@@ -118,7 +118,7 @@ jobs:
       # the end of the job, and only when every step passed.
       - name: Save the MPICH tarball
         if: steps.mpich-tarball.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: build/mpich/mpich-*.tar.gz
           key: ${{ steps.mpich-tarball.outputs.cache-primary-key }}
@@ -129,7 +129,7 @@ jobs:
         if: >-
           steps.mpich-files.outputs.cache-hit != 'true' &&
           hashFiles('build/include/salt/mpi/mpich/modules/mpi.saltmod') != ''
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
             build/include/salt/mpi
