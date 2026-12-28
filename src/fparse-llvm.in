@@ -132,44 +132,111 @@ if [[ $# -eq 0 ]]; then
     exit 1
 fi
 
+# Whether argument `$1` of `flang -fc1` selects an action other than the
+# plugin
+function is_action_flag {
+    case $1 in
+        -E | -S | -fsyntax-only | -init-only | -emit-*) ;;
+        *) return 1 ;;
+    esac
+}
+
+# Sets `driver_args` to the arguments of the `-fc1` command in `$1`, the
+# output of `flang -###`. Returns 1 when `$1` has no such command, or more
+# than one. The driver quotes each argument, and puts a `\` before `"`, `\`,
+# and `$`, but not before a backtick. Therefore, `eval` could run a command
+# that is in a flag.
+function read_driver_args {
+    local LC_ALL=C rest quoted arg
+    local quoted_re='^ "(([^"\\]|\\.)*)"'
+    driver_args=()
+    rest="${1#*'" "-fc1"'}"
+    if [[ ${rest} == "$1" || ${rest} == *'" "-fc1"'* ]]; then
+        return 1
+    fi
+    while [[ ${rest} =~ ${quoted_re} ]]; do
+        quoted="${BASH_REMATCH[1]}"
+        rest="${rest:${#BASH_REMATCH[0]}}"
+        arg=
+        while [[ ${quoted} == *\\* ]]; do
+            arg+="${quoted%%\\*}"
+            quoted="${quoted#*\\}"
+            arg+="${quoted:0:1}"
+            quoted="${quoted:1}"
+        done
+        driver_args+=("${arg}${quoted}")
+    done
+}
+
+# Sets `fc1_args` to `driver_args` without the action, the input, and the
+# output, and `driver_intrinsic_mods` to its intrinsic module directories,
+# each after its option
+function select_fc1_args {
+    local i=0 arg
+    fc1_args=()
+    driver_intrinsic_mods=()
+    while [[ $i -lt ${#driver_args[@]} ]]; do
+        arg="${driver_args[i]}"
+        case ${arg} in
+            -o | -x) i=$((i + 1)) ;;
+            # The next argument is a value, also when it looks like a flag
+            -D | -U | -I | -module-dir | -fintrinsic-modules-path)
+                i=$((i + 1))
+                fc1_args+=("${arg}" "${driver_args[i]}")
+                if [[ ${arg} == -fintrinsic-modules-path ]]; then
+                    driver_intrinsic_mods+=("${arg}" "${driver_args[i]}")
+                fi
+                ;;
+            /dev/null) ;;
+            *)
+                if ! is_action_flag "${arg}"; then
+                    fc1_args+=("${arg}")
+                fi
+                ;;
+        esac
+        i=$((i + 1))
+    done
+}
+
+# Prints the first error in `$1`, the output of `flang -###`, that is not
+# about an unknown flag
+function other_driver_error {
+    local LC_ALL=C line
+    local error_re="^[^\"']*: error: (.*)"
+    while IFS= read -r line; do
+        if [[ ${line} =~ ${error_re} && ${line} != *": error: unknown argument"* ]]; then
+            echo "${BASH_REMATCH[1]}"
+            return
+        fi
+    done <<<"$1"
+}
+
 # Set a whitelist of flags that can be passed to the flang frontend plugin
 # This is where libtooling for flang could help
-# List derived from output of `flang-new -fc1 -help`
+# List derived from output of `flang-new -fc1 -help`, without the flags that
+# select an action other than the plugin or write other files
 declare -a -r _WHITELISTED_FLAGS=(
   -cpp
-  -dM
-  -E
   -falternative-parameter-statement
   -fbackslash
-  -fcolor-diagnostics
   -fdefault-integer-8
   -fdefault-real-8
   -ffixed-form
   -ffree-form
   -fimplicit-none
   -flogical-abbreviations
-  -fno-reformat
   -fopenacc
-  -fopenmp-is-target-device
-  -fopenmp-target-debug
   -fopenmp
-  -fsyntax-only
   -funderscoring
   -fxor-operator
-  -help
-  -init-only
   -nocpp
   -pedantic
   -pthread
   -P
-  -save-temps
-  -S
-  -version
   -w
   "-ffixed-line-length=.*"
   "-finput-charset=.*"
   "-fopenmp-version=.*"
-  "-save-temps=.*"
   "-std=.*"
 )
 _WHITELISTED_REGEX="(${_WHITELISTED_FLAGS[0]})"
@@ -208,7 +275,6 @@ _WHITELISTED_REGEX="^(${_WHITELISTED_REGEX})$"
 
 declare -r -a _WHITELISTED_FLAGS_YES_SPACE_ARG=(
     "-module-dir"
-    "-module-suffix"
     "-x"
 )
 _WHITELISTED_OPT_ARG_REGEX="(${_WHITELISTED_FLAGS_YES_SPACE_ARG[0]})"
@@ -437,8 +503,18 @@ for arg in "$@"; do
     fi
     inputs+=("$arg")
 done
+# Flang replaces an argument `@<file>`, also the value of a flag such as -I,
+# by the arguments in the file. CMake would replace a literal `@/./@` here.
+at=@
+args=(${args[@]+"${args[@]/#${at}/./${at}}"})
+default_real_8=false
+for arg in ${args[@]+"${args[@]}"}; do
+    if [[ ${arg} == -fdefault-real-8 ]]; then
+        default_real_8=true
+    fi
+done
 if $default_double_8; then
-    if [[ " ${args[*]:-} " == *" -fdefault-real-8 "* ]]; then
+    if $default_real_8; then
         args+=(-fdefault-double-8)
     else
         echo "Removed flag without -fdefault-real-8: -fdefault-double-8" >&2
@@ -566,22 +642,45 @@ if [[ -z "${flang_exe}" ]]; then
     echo "with --flang_exe=<path> or SALT_FLANG_EXE." >&2
     exit 1
 fi
-# The plugin only loads into the LLVM major version it was built with. For a
-# Fortran input, `-###` prints the first line of --version and the -fc1
-# command that the driver would run, on stderr, and runs nothing. A fixed
-# input prints -fc1 whatever the extension of the source, and keeps the
-# build flags out, so that an unknown one cannot make it fail
+if [[ ${#sources[@]} -gt 0 ]]; then
+    input_file="${sources[0]}"
+elif [[ ${#others[@]} -gt 0 ]]; then
+    input_file="${others[0]}"
+    others=("${others[@]:1}")
+fi
+for arg in ${others[@]+"${others[@]}"}; do
+    echo "Removed unknown flag: $arg" >&2
+done
+# Flang reads .ftn and .FTN as free form, unlike gfortran, and does not
+# predefine macros such as __flang__ for .FTN; a later flag in the arguments
+# overrides these
+case ${input_file:-} in
+    *.ftn) args=(-ffixed-form ${args[@]+"${args[@]}"}) ;;
+    *.FTN) args=(-ffixed-form -cpp ${args[@]+"${args[@]}"}) ;;
+esac
+
+# Ask the driver to translate the build flags: `-###` prints on stderr the
+# version and the -fc1 command that the driver would run, and runs nothing.
+# /dev/null stands for the source, because the driver does not read each
+# extension that -fc1 reads, such as .f18. With `-x f95`, Flang 19 drops -D
+# and -I, and Flang 20 adds -ffixed-form. Unlike -fc1, the driver also reads
+# flags from configuration files such as flang.cfg, and edits its arguments
+# from FCC_OVERRIDE_OPTIONS.
 if $version; then
     flang_out="$("${flang_exe}" --version || true)"
 else
-    flang_out="$("${flang_exe}" -### -x f95 -c /dev/null 2>&1 >/dev/null || true)"
+    flang_out="$(unset FCC_OVERRIDE_OPTIONS
+        "${flang_exe}" '-###' -c --no-default-config ${args[@]+"${args[@]}"} \
+            -fno-color-diagnostics -x f95-cpp-input /dev/null 2>&1 >/dev/null || true)"
 fi
+# The plugin only loads into the LLVM major version it was built with
 flang_major=unknown
-# The first match is on the first line that has one
-if [[ ${flang_out} =~ version\ (([0-9]+)\.[0-9.]*) ]]; then
-    flang_major="${BASH_REMATCH[2]}"
+# A quote comes before the version only in a message about a flag
+version_re=$'(^|\n)[^\'\n]*version (([0-9]+)\\.[0-9.]*)'
+if [[ ${flang_out} =~ ${version_re} ]]; then
+    flang_major="${BASH_REMATCH[3]}"
     # For the hint when Flang refuses a module file
-    flang_full_version="${BASH_REMATCH[1]}"
+    flang_full_version="${BASH_REMATCH[2]}"
 fi
 if [[ ${flang_major} != "${_LLVM_VERSION_MAJOR}" ]]; then
     echo "ERROR: Flang driver '${flang_exe}' has LLVM major version ${flang_major}," >&2
@@ -597,25 +696,6 @@ if $version; then
     echo "${flang_out}"
     exit 0
 fi
-
-#echo "args: \"${args[*]}\""
-# print the argument list
-if [[ ${#sources[@]} -gt 0 ]]; then
-    input_file="${sources[0]}"
-elif [[ ${#others[@]} -gt 0 ]]; then
-    input_file="${others[0]}"
-    others=("${others[@]:1}")
-fi
-for arg in ${others[@]+"${others[@]}"}; do
-    echo "Removed unknown flag: $arg" >&2
-done
-# Flang -fc1 reads .ftn and .FTN as free form, unlike gfortran, and does not
-# predefine macros such as __flang__ for .FTN; a later flag in the arguments
-# overrides these
-case ${input_file:-} in
-    *.ftn) args=(-ffixed-form ${args[@]+"${args[@]}"}) ;;
-    *.FTN) args=(-ffixed-form -cpp ${args[@]+"${args[@]}"}) ;;
-esac
 
 echo "input file: ${input_file:-\"<None given>\" }" >&2
 
@@ -643,6 +723,18 @@ if [[ -z "${output_file:-}" ]]; then
 fi
 
 echo "output file: ${output_file:-\"<None given>\" }" >&2
+
+driver_error="$(other_driver_error "${flang_out}")"
+if ! read_driver_args "${flang_out}"; then
+    driver_error="${driver_error:-it does not print exactly one -fc1 command}"
+fi
+select_fc1_args
+if [[ -n ${driver_error} ]]; then
+    echo "WARNING: '${flang_exe} -###' cannot translate the compiler flags:" >&2
+    echo "  ${driver_error}" >&2
+    echo "  SALT-FM uses only the flags that it knows, as they are." >&2
+    fc1_args=(${args[@]+"${args[@]}"})
+fi
 echo "Remaining Arguments: ${args[*]:-}" >&2
 
 # Without the suffix, Flang reads and writes the .mod files of the build,
@@ -654,16 +746,8 @@ intrinsic_mods=(-fintrinsic-modules-path "${_SALT_INC_DIR}")
 if $build_uses_salt_flang; then
     mod_suffix=()
     intrinsic_mods=()
-    intrinsic_mods_re='"-fintrinsic-modules-path" "([^"]*)"'
-    if [[ ${flang_out} =~ ${intrinsic_mods_re} ]]; then
-        # shortcut: a path with an escaped `"` or `\` is not unescaped, so
-        # Flang gets none; unescape it if a user needs such a path
-        if [[ ${BASH_REMATCH[1]} == *\\* ]]; then
-            echo "WARNING: cannot read the intrinsic module directory that" >&2
-            echo "'${flang_exe} -###' prints; Flang -fc1 gets none." >&2
-        else
-            intrinsic_mods=(-fintrinsic-modules-path "${BASH_REMATCH[1]}")
-        fi
+    if [[ -n ${driver_error} ]]; then
+        intrinsic_mods=(${driver_intrinsic_mods[@]+"${driver_intrinsic_mods[@]}"})
     fi
 fi
 # Pass the MPICH files to Flang (#92): mpif.h and the MPI module files
@@ -695,7 +779,7 @@ if [[ ${mpi-mpich} == mpich ]]; then
         # Flang searches the -J directory after all -I directories. Pass
         # it with -I too, before SALT-FM's module directory.
         prev=
-        for arg in ${args[@]+"${args[@]}"}; do
+        for arg in ${fc1_args[@]+"${fc1_args[@]}"}; do
             if [[ ${prev} == -J || ${prev} == -module-dir ]]; then
                 mpi_modules+=("-I${arg}")
             elif [[ ${arg} == -J?* ]]; then
@@ -735,8 +819,10 @@ cmd=("${flang_exe}"
     ${mpi_include[@]+"${mpi_include[@]}"}
     "${input_file:-}"
     -o "${output_file}"
-    ${args[@]+"${args[@]}"}
+    ${fc1_args[@]+"${fc1_args[@]}"}
     ${mpi_modules[@]+"${mpi_modules[@]}"})
+# The names of the source, the output, and the directories, as for `args`
+cmd=("${cmd[@]/#${at}/./${at}}")
 # With --show, the environment of the command is its output, on stdout;
 # else it goes to stderr, as the messages above do, apart from the output
 # of -o -

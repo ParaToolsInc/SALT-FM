@@ -3392,7 +3392,7 @@ if(TEST_FORTRAN)
     COMMAND ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/fparse-llvm --show
             -fopenmp foo.f08)
   string(CONCAT _input_after_flag "(^|\n)input file: foo\\.f08\n.*\n"
-    "cmd: [^\n]* foo\\.f08 -o [^\n]*/foo\\.inst\\.F90 -fopenmp${_mpi_cmd_end}")
+    "cmd: [^\n]* foo\\.f08 -o [^\n]*/foo\\.inst\\.F90 [^\n]*-fopenmp [^\n]*${_mpi_cmd_end}")
   set_tests_properties(fparse_input_after_flag PROPERTIES
     PASS_REGULAR_EXPRESSION "${_input_after_flag}")
   add_test(NAME fparse_input_not_flag
@@ -3408,7 +3408,7 @@ if(TEST_FORTRAN)
       COMMAND ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/${tool} --show
               hello.f90 -- -DSRC=util.f08)
     string(CONCAT _input_not_macro "(^|\n)input file: hello\\.f90\n.*\n"
-      "cmd: [^\n]* hello\\.f90 -o [^\n]* -DSRC=util\\.f08${_mpi_cmd_end}")
+      "cmd: [^\n]* hello\\.f90 -o [^\n]* -D SRC=util\\.f08 [^\n]*${_mpi_cmd_end}")
     set_tests_properties(${_name} PROPERTIES
       PASS_REGULAR_EXPRESSION "${_input_not_macro}")
     list(APPEND _shell_var_tests ${_name})
@@ -4550,10 +4550,11 @@ if(TEST_FORTRAN)
   # Flang driver selection in fparse-llvm. Stub drivers in
   # flang_exe/<kind>/{flang,flang-new}: `fail` fails whenever it runs,
   # `match` and `other` report the build's LLVM major version and
-  # another one, then fail for anything but --version. `nodriver` holds
-  # only what the wrappers need to start: bash, but not `dirname`. fparse-llvm-no-driver and
-  # fparse-llvm-no-record are copies of fparse-llvm whose recorded driver
-  # is missing, or was not found at configure time.
+  # another one, then fail for anything but --version and -###.
+  # `nodriver` holds only what the wrappers need to start: bash, but not
+  # `dirname`. fparse-llvm-no-driver and fparse-llvm-no-record are copies
+  # of fparse-llvm whose recorded driver is missing, or was not found at
+  # configure time.
   set(_fx_dir ${CMAKE_BINARY_DIR}/flang_exe)
   set(_fx_bin ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR})
   set(_fx_src ${CMAKE_SOURCE_DIR}/tests/fortran/hello.f90)
@@ -4678,8 +4679,8 @@ if(TEST_FORTRAN)
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_fx_dir}/match")
 
   # With --tau_build_uses_salt_flang, -fc1 gets the intrinsic module
-  # directory that the driver prints with `-###`, but not one with an
-  # escaped character.
+  # directory that the driver prints with `-###`, also one with escaped
+  # characters.
   _salt_add_flang_exe_test(fparse_flang_exe_probe_mods
     "${_fx_match_cmd}[^\n]* -fintrinsic-modules-path /stub/finclude "
     "${_fx_stub_ran};WARNING"
@@ -4688,12 +4689,12 @@ if(TEST_FORTRAN)
   set_property(TEST fparse_flang_exe_probe_mods APPEND PROPERTY
     ENVIRONMENT_MODIFICATION "STUB_INTRINSIC_MODS=set:/stub/finclude")
   _salt_add_flang_exe_test(fparse_flang_exe_probe_mods_escaped
-    "WARNING: cannot read the intrinsic module directory"
-    "${_fx_stub_ran};-fintrinsic-modules-path"
+    "${_fx_match_cmd}[^\n]* -fintrinsic-modules-path /stub/a\"b\\\\c "
+    "${_fx_stub_ran};WARNING"
     ${_fx_bin}/fparse-llvm --show --tau_build_uses_salt_flang
     --flang_exe=${_fx_dir}/match/flang ${_fx_src})
   set_property(TEST fparse_flang_exe_probe_mods_escaped APPEND PROPERTY
-    ENVIRONMENT_MODIFICATION "STUB_INTRINSIC_MODS=set:/stub/a\\\"b")
+    ENVIRONMENT_MODIFICATION "STUB_INTRINSIC_MODS=set:/stub/a\"b\\c")
 
   # --flang_exe (both forms, also through saltfm) and SALT_FLANG_EXE
   # select the driver; the flag has priority.
@@ -4725,12 +4726,59 @@ if(TEST_FORTRAN)
   set(_fx_flags "-fopenmp -Werror -Ifoo -Iinc-Wave -DBAR=1 -Jdir -std=f2018")
   string(CONCAT _fx_pass
     "Remaining Arguments: ${_fx_flags}\n.*"
-    "${_fx_match_cmd}[^\n]* ${_fx_flags}${_mpi_cmd_end}")
+    "${_fx_match_cmd}[^\n]* ${_fx_flags} [^\n]*${_mpi_cmd_end}")
   _salt_add_flang_exe_test(fparse_whole_flag_names
     "${_fx_pass}" "cmd:[^\n]*decoy-"
     ${_fx_bin}/fparse-llvm --show --flang_exe=${_fx_dir}/match/flang
     -fopenmp -Werror -Wall -Ifoo -Iinc-Wave -DBAR=1 -Jdir -std=f2018
     -Wl,-rpath,x fortran_decoy-Stuff.inc fortran_decoy-Wstuff.inc ${_fx_src})
+  # A message about a flag, before the version of the driver, can name
+  # another version.
+  _salt_add_flang_exe_test(fparse_driver_version_after_error
+    "${_fx_match_cmd}" "ERROR;WARNING"
+    ${_fx_bin}/fparse-llvm --show --mpi=none --flang_exe=${_fx_dir}/match/flang ${_fx_src})
+  set_property(TEST fparse_driver_version_after_error APPEND PROPERTY
+    ENVIRONMENT_MODIFICATION "STUB_PROBE=set:unknown")
+  # When the driver does not print one -fc1 command, or prints an error
+  # that is not about an unknown flag, fparse-llvm warns and gives -fc1
+  # the flags that it knows. Each entry is a STUB_PROBE and the reason in
+  # the warning.
+  foreach(probe_reason
+      "error|unsupported argument 'x' to option '-y='"
+      "none|it does not print exactly one -fc1 command"
+      "two|it does not print exactly one -fc1 command")
+    string(REPLACE "|" ";" _probe_reason "${probe_reason}")
+    list(GET _probe_reason 0 _probe)
+    list(GET _probe_reason 1 _reason)
+    string(CONCAT _fx_pass "WARNING: '[^']*/match/flang -###' cannot translate the "
+      "compiler flags:\n  ${_reason}\n.*${_fx_match_cmd}[^\n]* -o [^ ]* -DBAR=1\n")
+    _salt_add_flang_exe_test(fparse_driver_probe_${_probe} "${_fx_pass}" "ERROR"
+      ${_fx_bin}/fparse-llvm --show --mpi=none --flang_exe=${_fx_dir}/match/flang
+      -DBAR=1 ${_fx_src})
+    set_property(TEST fparse_driver_probe_${_probe} APPEND PROPERTY
+      ENVIRONMENT_MODIFICATION "STUB_PROBE=set:${_probe}")
+  endforeach()
+  # Then -fc1 still gets the intrinsic module directory of the driver.
+  _salt_add_flang_exe_test(fparse_driver_probe_error_mods
+    "cannot translate.*${_fx_match_cmd}[^\n]* -fintrinsic-modules-path /stub/finclude "
+    "ERROR"
+    ${_fx_bin}/fparse-llvm --show --tau_build_uses_salt_flang
+    --flang_exe=${_fx_dir}/match/flang ${_fx_src})
+  set_property(TEST fparse_driver_probe_error_mods APPEND PROPERTY
+    ENVIRONMENT_MODIFICATION "STUB_PROBE=set:error"
+      "STUB_INTRINSIC_MODS=set:/stub/finclude")
+  # The driver reads flags from the file flang.cfg in its default
+  # configuration directory, but -fc1 does not get these flags.
+  if(_salt_test_flang)
+    configure_file(${CMAKE_SOURCE_DIR}/tests/fortran/flang_exe/default-config.in
+      ${_fx_dir}/default-config/flang @ONLY)
+    configure_file(${CMAKE_SOURCE_DIR}/tests/fortran/flang_exe/flang.cfg
+      ${_fx_dir}/default-config/flang.cfg COPYONLY)
+    _salt_add_flang_exe_test(fparse_driver_default_config
+      "cmd: [^ ]*/default-config/flang -fc1 " "-ohello\\.f90;WARNING;ERROR"
+      ${_fx_bin}/fparse-llvm --show --mpi=none
+      --flang_exe=${_fx_dir}/default-config/flang ${_fx_src})
+  endif()
   # --flang_exe without a path stops.
   _salt_add_flang_exe_test(fparse_flang_exe_flag_no_path
     "ERROR: --flang_exe needs a path" "cmd:"
@@ -5671,6 +5719,46 @@ if(TEST_FORTRAN)
       LOG "Removed flag without -fdefault-real-8: -fdefault-double-8")
   endforeach()
 
+  if(_salt_test_flang)
+    # Text in a file name or a flag cannot run a command or add a flag.
+    add_test(NAME fortran_hostile_args
+      COMMAND ${CMAKE_COMMAND}
+        -DSALTFM=${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/saltfm
+        -DFLANG=${_salt_test_flang}
+        -DSRC=${CMAKE_SOURCE_DIR}/tests/fortran/macro-value.F90
+        -DDIR=${SALT_TEST_OUTPUT_DIR}/fortran_hostile_args
+        -P ${CMAKE_SOURCE_DIR}/tests/check_hostile_args.cmake)
+    set_tests_properties(fortran_hostile_args PROPERTIES
+      LABELS "lang:Fortran;phase:instrument")
+    # Adds test fortran_build_flags_<name>, which runs
+    # tests/check_build_flags.cmake with the compiler FLAGS on SRC
+    # (relative to tests/fortran, default: hello.f90), and with the
+    # SYNTAX_FLAGS and the LOG texts.
+    function(_salt_add_build_flags_test name)
+      cmake_parse_arguments(PARSE_ARGV 1 ARG "FALLBACK" "SRC" "FLAGS;SYNTAX_FLAGS;LOG")
+      set(src hello.f90)
+      if(ARG_SRC)
+        set(src ${ARG_SRC})
+      endif()
+      add_test(NAME fortran_build_flags_${name}
+        COMMAND ${CMAKE_COMMAND}
+          -DSALTFM=${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/saltfm
+          -DFLANG=${_salt_test_flang}
+          -DSRC=${CMAKE_SOURCE_DIR}/tests/fortran/${src}
+          -DDIR=${SALT_TEST_OUTPUT_DIR}/fortran_build_flags/${name}
+          "-DFLAGS=${ARG_FLAGS}" "-DSYNTAX_FLAGS=${ARG_SYNTAX_FLAGS}"
+          "-DLOG=${ARG_LOG}" -DFALLBACK=${ARG_FALLBACK}
+          -P ${CMAKE_SOURCE_DIR}/tests/check_build_flags.cmake)
+      set_tests_properties(fortran_build_flags_${name} PROPERTIES
+        LABELS "lang:Fortran;phase:instrument")
+    endfunction()
+    # The driver adds the flags in this variable to its arguments, but -fc1
+    # does not get these flags.
+    _salt_add_build_flags_test(override_options FLAGS -cpp)
+    set_property(TEST fortran_build_flags_override_options APPEND PROPERTY
+      ENVIRONMENT "FCC_OVERRIDE_OPTIONS=+-Xflang +-ohello.f90")
+  endif()
+
   # SALT_FORTRAN_VERBOSE turns on the plugin's messages unless it is
   # empty, 0, false, no, or off, in any case.
   foreach(value 1 false Off)
@@ -6042,8 +6130,9 @@ if(TEST_FORTRAN)
         -I/build/include -J/build/modules -J /build/mods2 -module-dir /build/mods3
         ${CMAKE_SOURCE_DIR}/tests/fortran/hello.f90)
     string(CONCAT _mpi_order "\ncmd: [^\n]* -I[^ ]*/mpi/mpich/include [^\n]*"
-      " -I/build/include -J/build/modules -J /build/mods2 -module-dir /build/mods3"
-      " -I/build/modules -I/build/mods2 -I/build/mods3 -I[^ ]*/mpi/mpich/modules\n")
+      " -I /build/include [^\n]*-module-dir /build/modules -module-dir /build/mods2"
+      " -module-dir /build/mods3 [^\n]* -I/build/modules -I/build/mods2"
+      " -I/build/mods3 -I[^ ]*/mpi/mpich/modules\n")
     set_tests_properties(mpi_show_order PROPERTIES
       PASS_REGULAR_EXPRESSION "${_mpi_order}"
       FAIL_REGULAR_EXPRESSION "/\\.\\./mpi/"

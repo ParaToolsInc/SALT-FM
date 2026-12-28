@@ -1,18 +1,50 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Stub Flang driver that reports LLVM major version @_fx_major@ and
-# fails for anything else. Like a real driver, the probe of fparse-llvm,
-# `-### -x f95 -c /dev/null` and no other arguments, prints the version
-# on stderr, and with STUB_INTRINSIC_MODS set, the -fc1 command with
-# that intrinsic module directory.
-if [ "$1" = --version ]; then
+# fails for anything but --version and -###. Like a real driver, -###
+# prints on stderr the version and the -fc1 command with the flags, each
+# argument in double quotes. STUB_PROBE selects other output:
+#   unknown:  first, an error for a flag that names another version
+#   error:    also an error that is not about an unknown flag
+#   none:     no -fc1 command
+#   two:      the -fc1 command two times
+# STUB_INTRINSIC_MODS is the intrinsic module directory to print.
+print_fc1_command() {
+  local arg
+  printf ' "%s" "-fc1" "-emit-obj"' "$0"
+  for arg in "$@"; do
+    arg=${arg//\\/\\\\}
+    arg=${arg//\"/\\\"}
+    arg=${arg//\$/\\\$}
+    printf ' "%s"' "${arg}"
+  done
+  echo
+}
+
+if [[ $1 == --version ]]; then
   echo "flang version @_fx_major@.0.0 (stub)"
   exit 0
 fi
-if [ $# -eq 5 ] && [ "$*" = "-### -x f95 -c /dev/null" ]; then
-  echo "flang version @_fx_major@.0.0 (stub)" >&2
-  if [ -n "${STUB_INTRINSIC_MODS:-}" ]; then
-    echo " \"$0\" \"-fc1\" \"-fintrinsic-modules-path\" \"${STUB_INTRINSIC_MODS}\" \"-o\" \"x.o\"" >&2
-  fi
+if [[ $1 == '-###' ]]; then
+  shift
+  {
+    if [[ ${STUB_PROBE:-} == unknown ]]; then
+      echo "flang: error: unknown argument: '-version 1.0'"
+    fi
+    echo "flang version @_fx_major@.0.0 (stub)"
+    if [[ ${STUB_PROBE:-} == error ]]; then
+      echo "flang: error: unsupported argument 'x' to option '-y='"
+    fi
+    args=("$@")
+    if [[ -n ${STUB_INTRINSIC_MODS:-} ]]; then
+      args=(-fintrinsic-modules-path "${STUB_INTRINSIC_MODS}" "$@")
+    fi
+    if [[ ${STUB_PROBE:-} != none ]]; then
+      print_fc1_command "${args[@]}"
+    fi
+    if [[ ${STUB_PROBE:-} == two ]]; then
+      print_fc1_command "${args[@]}"
+    fi
+  } >&2
   exit 0
 fi
 echo "stub driver must not run: $0 $*" >&2
