@@ -385,6 +385,10 @@ bool check_func_against_list(std::list<std::string> list, FunctionDecl *func, AS
 static bool namedInList(const std::list<std::string> &list, FunctionDecl *func, ASTContext *context,
                         SourceManager &src_mgr)
 {
+    if (list.empty())
+    {
+        return false;
+    }
     std::string func_name;
     std::string timer_name;
     makeFuncAndTimerNames(func, context, src_mgr, func_name, timer_name);
