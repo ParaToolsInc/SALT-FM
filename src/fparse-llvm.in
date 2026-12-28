@@ -158,6 +158,51 @@ function is_action_flag {
     esac
 }
 
+# Sets `translated` to the Flang flags for flag `$1` of another Fortran
+# compiler, and `translated_value` to whether `$2`, the next argument, is
+# the value of the flag. Returns 1 when the table does not have the flag.
+# SALT-FM does not know the compiler of the build, so a flag must have one
+# meaning in the current compilers that have it. An exception is -r8: with
+# nagfor, it also makes `double precision` real(16), not real(8).
+function translate_flag {
+    translated_value=false
+    case $1 in
+        -fpp | -Mpreprocess | -eZ | -xf95-cpp-input) translated=(-cpp) ;;
+        -free | -Mfree | -ffree) translated=(-ffree-form) ;;
+        -fixed | -Mfixed | -ffixed) translated=(-ffixed-form) ;;
+        -i8) translated=(-fdefault-integer-8) ;;
+        -r8 | -sreal64) translated=(-fdefault-real-8 -fdefault-double-8) ;;
+        -qopenmp | -fiopenmp | -openmp | -openmp=* | -mp | -mp=* | -homp)
+            translated=(-fopenmp)
+            ;;
+        -acc | -acc=*) translated=(-fopenacc) ;;
+        -extend-source)
+            translated=(-ffixed-line-length=132)
+            if [[ $2 =~ ^(72|80|132)$ ]]; then
+                translated=("-ffixed-line-length=$2")
+                translated_value=true
+            fi
+            ;;
+        -module)
+            [[ -n $2 ]] || return 1
+            translated=(-module-dir "$2")
+            translated_value=true
+            ;;
+        -[efhsx])
+            translated_value=true
+            case "$1 $2" in
+                "-e Z" | "-x f95-cpp-input") translated=(-cpp) ;;
+                "-f free") translated=(-ffree-form) ;;
+                "-f fixed") translated=(-ffixed-form) ;;
+                "-h omp") translated=(-fopenmp) ;;
+                "-s real64") translated=(-fdefault-real-8 -fdefault-double-8) ;;
+                *) return 1 ;;
+            esac
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 # Sets `driver_args` to the arguments of the `-fc1` command in `$1`, the
 # output of `flang -###`. Returns 1 when `$1` has no such command, or more
 # than one. The driver quotes each argument, and puts a `\` before `"`, `\`,
@@ -299,6 +344,8 @@ expecting_mpi=false
 after_dashes=false
 # The value of a flag that is removed
 expecting_removed_value=false
+# The value of a flag that translate_flag translated
+expecting_translated_value=false
 # The number of -o and --tau_output options
 output_options=0
 unknown_o_option=
@@ -312,7 +359,8 @@ show=false
 version=false
 for arg in "$@"; do
     #echo "working on arg: $arg"
-    if [[ $arg == --help || $arg == -h ]]; then
+    # After `--`, -h is a build flag, such as `-h omp` of Cray ftn
+    if [[ $arg == --help || ($arg == -h && $after_dashes == false) ]]; then
         usage
         exit 0
     elif [[ $arg == --version ]]; then
@@ -330,6 +378,10 @@ for arg in "$@"; do
         shift
         continue
         #echo "args remaining: $*"
+    elif $expecting_translated_value; then
+        expecting_translated_value=false
+        shift
+        continue
     elif $expecting_removed_value; then
         echo "Removed flag value: $arg" >&2
         expecting_removed_value=false
@@ -406,6 +458,15 @@ for arg in "$@"; do
     # comes after the removal of a stale output, as for C
     elif [[ $arg =~ ^--?o && $after_dashes == false ]]; then
         unknown_o_option="$arg"
+        shift || true
+    # Each argument before this one is shifted out
+    elif translate_flag "$arg" "${2-}"; then
+        args+=("${translated[@]}")
+        expecting_translated_value=${translated_value}
+        if $translated_value; then
+            arg+=" $2"
+        fi
+        echo "Translated flag: $arg to ${translated[*]}" >&2
         shift || true
     # After `--`, also --output, which Clang reads as -o, and --o, as before
     # `--`; Clang reads -output as -o utput. Also the flags with a separate

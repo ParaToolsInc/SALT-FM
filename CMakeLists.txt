@@ -4797,6 +4797,23 @@ if(TEST_FORTRAN)
     -- -D "-version 1.0" "-version 1.0")
   set_property(TEST fparse_unknown_flag_value APPEND PROPERTY
     ENVIRONMENT_MODIFICATION "STUB_PROBE=set:unknown")
+  # The flags of other compilers become the flags of Flang. The value of a
+  # flag is not the source, also when the source has no Fortran extension.
+  set(_flags -fpp -Mpreprocess -eZ -e Z -free -Mfree -ffree -f free -fixed -Mfixed
+    -ffixed -f fixed -i8 -sreal64 -s real64 -qopenmp -fiopenmp -homp -h omp -acc
+    -acc=gpu -extend-source 72 -extend-source 80 -extend-source 132 -extend-source
+    -module mods)
+  string(CONCAT _fx_pass
+    "\ninput file: foo\\.inc\n.*\nRemaining Arguments: -cpp -cpp -cpp -cpp "
+    "-ffree-form -ffree-form -ffree-form -ffree-form "
+    "-ffixed-form -ffixed-form -ffixed-form -ffixed-form -fdefault-integer-8 "
+    "-fdefault-real-8 -fdefault-double-8 -fdefault-real-8 -fdefault-double-8 "
+    "-fopenmp -fopenmp -fopenmp -fopenmp -fopenacc -fopenacc "
+    "-ffixed-line-length=72 -ffixed-line-length=80 -ffixed-line-length=132 "
+    "-ffixed-line-length=132 -module-dir mods\n")
+  _salt_add_flang_exe_test(saltfm_translated_flags "${_fx_pass}" "USAGE;ERROR"
+    ${_fx_bin}/saltfm --show --lang=fortran --flang_exe=${_fx_dir}/match/flang
+    -- ${_flags} foo.inc)
   # --flang_exe without a path stops.
   _salt_add_flang_exe_test(fparse_flang_exe_flag_no_path
     "ERROR: --flang_exe needs a path" "cmd:"
@@ -5899,6 +5916,45 @@ if(TEST_FORTRAN)
       FLAGS -dumpversion -dumpmachine -help -ffixed-line-length=132
       SYNTAX_FLAGS -ffixed-form -ffixed-line-length-132
       LOG "it does not print exactly one -fc1 command")
+    # -r8, and -s real64 of Cray ftn, change the default real kind, but not
+    # the kind of `double precision`.
+    _salt_add_build_flags_test(r8 SRC default-kinds-8.f90
+      FLAGS -r8 SYNTAX_FLAGS -fdefault-real-8 -fdefault-double-8
+      LOG "Translated flag: -r8 to -fdefault-real-8 -fdefault-double-8")
+    _salt_add_build_flags_test(cray_real64 SRC default-kinds-8.f90
+      FLAGS -s real64 SYNTAX_FLAGS -fdefault-real-8 -fdefault-double-8
+      LOG "Translated flag: -s real64 to -fdefault-real-8 -fdefault-double-8")
+    # This language of -x turns on the preprocessor for a .f90 source, and
+    # the program is code only with it. saltfm removes another language.
+    _salt_add_build_flags_test(x_cpp SRC only-with-cpp.f90
+      FLAGS -x f95-cpp-input SYNTAX_FLAGS -cpp
+      LOG "Translated flag: -x f95-cpp-input to -cpp")
+    _salt_add_build_flags_test(x_cpp_joined SRC only-with-cpp.f90
+      FLAGS -xf95-cpp-input -x f95 SYNTAX_FLAGS -cpp
+      LOG "Translated flag: -xf95-cpp-input to -cpp" "Removed flag value: f95")
+    # NVIDIA's -mp turns on OpenMP, with each value too.
+    _salt_add_build_flags_test(mp SRC openmp-sentinel.f90
+      FLAGS -mp SYNTAX_FLAGS -fopenmp LOG "Translated flag: -mp to -fopenmp")
+    _salt_add_build_flags_test(mp_value SRC openmp-sentinel.f90
+      FLAGS -mp=gpu SYNTAX_FLAGS -fopenmp
+      LOG "Translated flag: -mp=gpu to -fopenmp")
+    # NAG's -openmp turns on OpenMP, and is not -o with the file `penmp`.
+    _salt_add_build_flags_test(openmp SRC openmp-sentinel.f90
+      FLAGS -openmp SYNTAX_FLAGS -fopenmp
+      LOG "Translated flag: -openmp to -fopenmp")
+    _salt_add_build_flags_test(openmp_value SRC openmp-sentinel.f90
+      FLAGS -openmp=5.0 SYNTAX_FLAGS -fopenmp
+      LOG "Translated flag: -openmp=5.0 to -fopenmp")
+    # saltfm removes a flag or a value that its table does not have, and
+    # -module without a value. -mp1 of Intel is not about OpenMP.
+    _salt_add_build_flags_test(not_translated
+      FLAGS -mp1 -f other -s integer32 -h noomp -e m -module
+      LOG "Removed build flag: -mp1" "Removed unknown flag: -f"
+        "Removed unknown flag: other" "Removed unknown flag: -s"
+        "Removed unknown flag: integer32"
+        "Removed unknown flag: -h" "Removed unknown flag: noomp"
+        "Removed unknown flag: -e" "Removed unknown flag: m"
+        "Removed unknown flag: -module")
     # A Flang 23 build refuses this source with the flag, so the parse
     # does too.
     if(LLVM_VERSION_MAJOR GREATER_EQUAL 23)
