@@ -262,12 +262,13 @@ function select_fc1_args {
 function other_driver_error {
     local LC_ALL=C line
     local error_re="^[^\"']*: error: (.*)"
+    # In bash 3.2, <<< needs a temporary file, which a full disk prevents
     while IFS= read -r line; do
         if [[ ${line} =~ ${error_re} && ${line} != *": error: unknown argument"* ]]; then
             echo "${BASH_REMATCH[1]}"
             return
         fi
-    done <<<"$1"
+    done < <(printf '%s\n' "$1")
 }
 
 # Removes from `args` the flags that the driver does not know, by its errors
