@@ -11,7 +11,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   have an effect. `saltfm` also translates common flags of the Cray,
   Intel, NAG, and NVIDIA compilers, and removes the flags that Flang does
   not know
-  ([#TBD](https://github.com/ParaToolsInc/SALT-FM/pull/TBD) by @zbeekman,
+  ([#161](https://github.com/ParaToolsInc/SALT-FM/pull/161) by @zbeekman,
   part of [#91](https://github.com/ParaToolsInc/SALT-FM/issues/91)).
 
 ## [0.7.0] - 2026-12-20
