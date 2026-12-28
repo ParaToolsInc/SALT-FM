@@ -1223,11 +1223,6 @@ instrumentor::instrumentor()
     // Constructor currently does not need to do anything
 }
 
-void instrumentor::set_exec_name(const char* name)
-{
-    exec_name = strdup(name);
-}
-
 int instrumentor::run_tool()
 {
     return Tool->run(tooling::newFrontendActionFactory<FindFunctionAction>().get());
@@ -1362,13 +1357,6 @@ void instrumentor::instrument()
     std::vector<std::string> files = files_to_go;
     files.insert(files.end(), files_skipped.begin(), files_skipped.end());
 
-    // check for cxxparse executable name. If so, force cxx api usage
-    if (strstr(exec_name, "cxxparse") != nullptr)
-    {
-        use_cxx_api = true;
-        DPRINT("%s: Forcing TAU CXX API\n", exec_name);
-        fflush(stdout);
-    }
     // Read before the first source that needs it; a copy does not
     std::optional<ryml::Tree> yaml_tree;
 

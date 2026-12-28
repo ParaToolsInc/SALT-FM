@@ -428,7 +428,6 @@ int main(int argc, const char **argv)
     }
     instrumentor CodeInstrumentor;
     CodeInstrumentor.Tool = new tooling::ClangTool(OptionsParser.getCompilations(), sources);
-    CodeInstrumentor.set_exec_name(argv[0]);
 
     if (CodeInstrumentor.run_tool() != 0)
     {
