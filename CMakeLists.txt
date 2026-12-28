@@ -4779,6 +4779,24 @@ if(TEST_FORTRAN)
       ${_fx_bin}/fparse-llvm --show --mpi=none
       --flang_exe=${_fx_dir}/default-config/flang ${_fx_src})
   endif()
+  # With -dumpversion, the driver does not print the -fc1 command. -fc1
+  # still gets the intrinsic module directory of the driver.
+  _salt_add_flang_exe_test(fparse_driver_probe_dumpversion
+    "cannot translate.*${_fx_match_cmd}[^\n]* -fintrinsic-modules-path /stub/finclude [^\n]*-DBAR=1"
+    "ERROR"
+    ${_fx_bin}/fparse-llvm --show --tau_build_uses_salt_flang
+    --flang_exe=${_fx_dir}/match/flang ${_fx_src} -- -dumpversion -DBAR=1)
+  set_property(TEST fparse_driver_probe_dumpversion APPEND PROPERTY
+    ENVIRONMENT_MODIFICATION "STUB_INTRINSIC_MODS=set:/stub/finclude")
+  # fparse-llvm removes a flag that the driver does not know, but not the
+  # value of -D that is equal to this flag.
+  _salt_add_flang_exe_test(fparse_unknown_flag_value
+    "Removed unknown flag: -version 1.0\n.*Remaining Arguments: -D -version 1.0\n"
+    "ERROR"
+    ${_fx_bin}/fparse-llvm --show --flang_exe=${_fx_dir}/match/flang ${_fx_src}
+    -- -D "-version 1.0" "-version 1.0")
+  set_property(TEST fparse_unknown_flag_value APPEND PROPERTY
+    ENVIRONMENT_MODIFICATION "STUB_PROBE=set:unknown")
   # --flang_exe without a path stops.
   _salt_add_flang_exe_test(fparse_flang_exe_flag_no_path
     "ERROR: --flang_exe needs a path" "cmd:"
@@ -5730,6 +5748,33 @@ if(TEST_FORTRAN)
         -P ${CMAKE_SOURCE_DIR}/tests/check_hostile_args.cmake)
     set_tests_properties(fortran_hostile_args PROPERTIES
       LABELS "lang:Fortran;phase:instrument")
+    # The flags that change the meaning of a source get to -fc1, in the
+    # form that the driver gives them. Each entry is a flag, the
+    # arguments of -fc1, and the first LLVM version that has the flag.
+    set(_driver_flags
+      "-DSET=1|-D SET=1|19" "-UUNSET|-U UNSET|19" "-Iinc|-I inc|19"
+      "-cpp|-cpp|19" "-nocpp|-nocpp|19" "-Jmods|-module-dir mods|19"
+      "-ffree-form|-ffree-form|19" "-ffixed-form|-ffixed-form|19"
+      "-ffixed-line-length-132|-ffixed-line-length=132|19"
+      "-fdefault-real-8|-fdefault-real-8|19"
+      "-fdefault-integer-8|-fdefault-integer-8|19"
+      "-fopenmp|-fopenmp|19" "-fopenmp-version=50|-fopenmp-version=50|19"
+      "-fopenmp-simd|-fopenmp-simd|22" "-fopenacc|-fopenacc|19"
+      "-fno-openacc-multiple-names-in-routine|-fno-openacc-multiple-names-in-routine|23"
+      "-std=f2018|-std=f2018|19" "-fimplicit-none|-fimplicit-none|19"
+      "-fno-implicit-none|-fno-implicit-none|19"
+      "-fimplicit-none-ext|-fimplicit-none-ext|21"
+      "-fbackslash|-fbackslash|19" "-fno-backslash|-fno-backslash|19"
+      "-funsigned|-funsigned|20")
+    add_test(NAME fortran_driver_flags
+      COMMAND ${CMAKE_COMMAND}
+        -DSALTFM=${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/saltfm
+        -DLLVM_VERSION_MAJOR=${LLVM_VERSION_MAJOR}
+        -DSRC=${CMAKE_SOURCE_DIR}/tests/fortran/hello.f90
+        "-DFLAGS=${_driver_flags}"
+        -P ${CMAKE_SOURCE_DIR}/tests/check_driver_flags.cmake)
+    set_tests_properties(fortran_driver_flags PROPERTIES
+      LABELS "lang:Fortran;phase:smoke")
     # Adds test fortran_build_flags_<name>, which runs
     # tests/check_build_flags.cmake with the compiler FLAGS on SRC
     # (relative to tests/fortran, default: hello.f90), and with the
@@ -5757,6 +5802,111 @@ if(TEST_FORTRAN)
     _salt_add_build_flags_test(override_options FLAGS -cpp)
     set_property(TEST fortran_build_flags_override_options APPEND PROPERTY
       ENVIRONMENT "FCC_OVERRIDE_OPTIONS=+-Xflang +-ohello.f90")
+    # A line that ends after column 72 parses only with this flag.
+    _salt_add_build_flags_test(line_length SRC long-line.f
+      FLAGS -ffixed-line-length-132
+      SYNTAX_FLAGS -ffixed-form -ffixed-line-length-132)
+    # The flags that select another action or write more files have no
+    # effect.
+    set(_action_flags -fsyntax-only -E -S -init-only -emit-llvm -emit-obj -dM
+      -fdebug-unparse -print-supported-cpus)
+    set(_action_log ${_action_flags})
+    list(TRANSFORM _action_log PREPEND "Removed action flag: ")
+    _salt_add_build_flags_test(action FLAGS ${_action_flags} LOG ${_action_log})
+    # -Xflang could give -fc1 any argument.
+    _salt_add_build_flags_test(xflang_action
+      FLAGS -Xflang -E -Xflang -help -Xflang -not-a-flag
+      LOG "Removed flag value: -E" "Removed flag value: -help"
+        "Removed flag value: -not-a-flag")
+    # Without the removal, -fc1 writes its output over the source.
+    _salt_add_build_flags_test(xflang_output FLAGS -Xflang -ohello.f90
+      LOG "Removed flag value: -ohello.f90")
+    _salt_add_build_flags_test(output FLAGS -ohello.f90 --output=hello.f90
+      LOG "Removed build flag: -ohello.f90"
+        "Removed build flag: --output=hello.f90")
+    # flang.cfg contains `-Xflang -ohello.f90`, which would make -fc1
+    # overwrite the source.
+    set(_config_dir ${CMAKE_SOURCE_DIR}/tests/fortran/flang_exe)
+    _salt_add_build_flags_test(config_file
+      FLAGS --config-system-dir=${_config_dir} --config-user-dir=${_config_dir}
+        --config=${_config_dir}/flang.cfg --config ${_config_dir}/flang.cfg
+      LOG "Removed build flag: --config-system-dir=${_config_dir}"
+        "Removed build flag: --config-user-dir=${_config_dir}"
+        "Removed build flag: --config=${_config_dir}/flang.cfg"
+        "Removed flag value: ${_config_dir}/flang.cfg")
+    _salt_add_build_flags_test(save_temps FLAGS -save-temps
+      LOG "Removed action flag: -save-temps")
+    _salt_add_build_flags_test(save_temps_obj FLAGS -save-temps=obj
+      LOG "Removed action flag: -save-temps=obj")
+    _salt_add_build_flags_test(offload
+      FLAGS -fopenmp --offload-arch=sm_80 -fopenmp-targets=nvptx64-nvidia-cuda
+      SYNTAX_FLAGS -fopenmp
+      LOG "Removed action flag: --offload-arch=sm_80"
+        "Removed action flag: -fopenmp-targets=nvptx64-nvidia-cuda")
+    # The value of a removed flag is not a source.
+    _salt_add_build_flags_test(dependency_file
+      FLAGS -MD -MF deps.d -MT other.f90
+      LOG "Removed action flag: -MD" "Removed flag value: other.f90")
+    # Flang would stop because it cannot load this library, also when -load
+    # looks like the value of another flag.
+    _salt_add_build_flags_test(load
+      FLAGS -Xflang -target-cpu -Xflang -I -Xflang -load -Xflang /no/such/lib
+        -mllvm -load=/no/such/lib -mmlir --no-such-option
+      LOG "Removed flag value: /no/such/lib"
+        "Removed flag value: -load=/no/such/lib"
+        "Removed flag value: --no-such-option")
+    # The driver does not know these flags of other compilers.
+    set(_unknown_flags -ffree-line-length-none -fbacktrace -fcheck=all
+      -fallow-argument-mismatch -fno-range-check -ffpe-trap=invalid -Minfo=all)
+    set(_unknown_log ${_unknown_flags})
+    list(TRANSFORM _unknown_log PREPEND "Removed unknown flag: ")
+    _salt_add_build_flags_test(unknown
+      FLAGS ${_unknown_flags} -fp-model precise
+      LOG ${_unknown_log} "Removed unknown flag: -fp-model"
+        "Removed unknown flag: precise")
+    # The driver knows these flags, but -fc1 refuses the first two, and the
+    # driver reads the value of -x in the last one.
+    _salt_add_build_flags_test(unsupported FLAGS -std=f2008 --std=legacy -xHost
+      LOG "Removed unsupported flag: -std=f2008"
+        "Removed unsupported flag: --std=legacy" "Removed unsupported flag: -xHost")
+    # The driver passes on some code generation flags that -fc1 refuses, such
+    # as -Os. The value of -l or -target is not a source.
+    set(_build_flags -O3 -Os -Og -Oz -flto -fveclib=libmvec -march=native -mavx2
+      -mcmodel=tiny -mno-unsafe-fp-atomics -fno-atomic-remote-memory
+      -fatomic-fine-grained-memory --target=sparc-sun-solaris
+      -fconvert=r16_ibm -fdo-concurrent-to-openmp=no-such-value)
+    set(_build_log ${_build_flags})
+    list(TRANSFORM _build_log PREPEND "Removed build flag: ")
+    _salt_add_build_flags_test(code_generation
+      FLAGS -Werror -Wall -Wextra -Wno-unused -c -g -fPIC -L. -lm -l other.f90
+        -shared -target sparc-sun-solaris ${_build_flags}
+      LOG ${_build_log} "Removed flag value: other.f90"
+        "Removed flag value: sparc-sun-solaris")
+    # The driver refuses this value of gfortran's -flto. The other flag must
+    # still have an effect.
+    _salt_add_build_flags_test(lto_value SRC long-line.f
+      FLAGS -flto=8 -ffixed-line-length-132
+      SYNTAX_FLAGS -ffixed-form -ffixed-line-length-132)
+    # After an error of the driver, -fc1 gets only the flags that it has too.
+    _salt_add_build_flags_test(fallback FALLBACK SRC long-line.f
+      FLAGS -fopenmp=no-such-library -ffixed-line-length=132 -g -isysroot /no/such
+        -I inc -J .
+      SYNTAX_FLAGS -ffixed-form -ffixed-line-length-132
+      LOG "unsupported argument 'no-such-library' to option '-fopenmp='"
+        "Removed unknown flag: -g" "Removed unknown flag: /no/such")
+    # With these flags, the driver prints neither its version nor a command.
+    _salt_add_build_flags_test(no_command FALLBACK SRC long-line.f
+      FLAGS -dumpversion -dumpmachine -help -ffixed-line-length=132
+      SYNTAX_FLAGS -ffixed-form -ffixed-line-length-132
+      LOG "it does not print exactly one -fc1 command")
+    # A Flang 23 build refuses this source with the flag, so the parse
+    # does too.
+    if(LLVM_VERSION_MAJOR GREATER_EQUAL 23)
+      _salt_add_fortran_flags_test(openacc_routine_names
+        openacc-routine-names.f90 FAILS
+        ARGS -fopenacc -fno-openacc-multiple-names-in-routine
+        LOG "directive does not permit multiple names")
+    endif()
   endif()
 
   # SALT_FORTRAN_VERBOSE turns on the plugin's messages unless it is

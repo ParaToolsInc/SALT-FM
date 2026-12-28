@@ -132,11 +132,28 @@ if [[ $# -eq 0 ]]; then
     exit 1
 fi
 
-# Whether argument `$1` of `flang -fc1` selects an action other than the
-# plugin
+# Returns 0 for a flag that fparse-llvm removes before the probe: it names an
+# output or a file with more flags, or it changes only the generated code.
+# `-fc1` refuses some values of these flags. A target can also change macros
+# and kinds, but the installed Flang may not support it.
+function is_build_only_flag {
+    case $1 in
+        -module*) return 1 ;;
+        -o?* | --output=* | --config*) ;;
+        -O* | -flto* | -fveclib=* | -m* | -fatomic-* | -fno-atomic-* | --target=*) ;;
+        -fconvert=* | -fdo-concurrent-to-openmp=*) ;;
+        *) return 1 ;;
+    esac
+}
+
+# Whether flag `$1` selects an action other than the plugin, writes another
+# file, compiles for an OpenMP target device, or runs a program
 function is_action_flag {
     case $1 in
-        -E | -S | -fsyntax-only | -init-only | -emit-*) ;;
+        -E | -S | -fsyntax-only | -init-only | -emit-* | -dM | -fdebug-*) ;;
+        -save-temps* | --save-temps* | -M | -MM | -MD | -MMD | -MG | -MP) ;;
+        --offload* | -fopenmp-targets=* | -fopenmp-is-target-device) ;;
+        -fpass-plugin=* | --*-arch-tool=* | -print-* | --print-*) ;;
         *) return 1 ;;
     esac
 }
@@ -187,12 +204,9 @@ function select_fc1_args {
                     driver_intrinsic_mods+=("${arg}" "${driver_args[i]}")
                 fi
                 ;;
-            /dev/null) ;;
-            *)
-                if ! is_action_flag "${arg}"; then
-                    fc1_args+=("${arg}")
-                fi
-                ;;
+            # The input, and the action of the driver for -c
+            /dev/null | -emit-obj) ;;
+            *) fc1_args+=("${arg}") ;;
         esac
         i=$((i + 1))
     done
@@ -211,87 +225,53 @@ function other_driver_error {
     done <<<"$1"
 }
 
-# Set a whitelist of flags that can be passed to the flang frontend plugin
-# This is where libtooling for flang could help
-# List derived from output of `flang-new -fc1 -help`, without the flags that
-# select an action other than the plugin or write other files
-declare -a -r _WHITELISTED_FLAGS=(
-  -cpp
-  -falternative-parameter-statement
-  -fbackslash
-  -fdefault-integer-8
-  -fdefault-real-8
-  -ffixed-form
-  -ffree-form
-  -fimplicit-none
-  -flogical-abbreviations
-  -fopenacc
-  -fopenmp
-  -funderscoring
-  -fxor-operator
-  -nocpp
-  -pedantic
-  -pthread
-  -P
-  -w
-  "-ffixed-line-length=.*"
-  "-finput-charset=.*"
-  "-fopenmp-version=.*"
-  "-std=.*"
-)
-_WHITELISTED_REGEX="(${_WHITELISTED_FLAGS[0]})"
-# Loop over the secend element of _WHITELISTED_FLAGS to the end and add them to the regex
-for flag in "${_WHITELISTED_FLAGS[@]:1}"; do
-    _WHITELISTED_REGEX="${_WHITELISTED_REGEX}|(${flag})"
-done
-declare -r -a _BLACKLISTED_FLAGS=(
-    "^-Wl,.*"
-    '^--$'
-)
-_BLACKLISTED_REGEX="(${_BLACKLISTED_FLAGS[0]})"
-for flag in "${_BLACKLISTED_FLAGS[@]:1}"; do
-    _BLACKLISTED_REGEX="${_BLACKLISTED_REGEX}|(${flag})"
-done
-declare -r -a _WHITELISTED_FLAGS_WARNING_ARG=(
-    "-W[^l].*"
-)
-_WHITELISTED_WARNING_REGEX="(${_WHITELISTED_FLAGS_WARNING_ARG[0]})"
-for flag in "${_WHITELISTED_FLAGS_WARNING_ARG[@]:1}"; do
-    _WHITELISTED_WARNING_REGEX="${_WHITELISTED_WARNING_REGEX}|(${flag})"
-done
-# Only a whole flag matches, not a name such as my-Wstuff.f95
-_WHITELISTED_WARNING_REGEX="^(${_WHITELISTED_WARNING_REGEX})$"
-declare -r -a _WHITELISTED_FLAGS_MAYBE_SPACE_ARG=(
-    "-I"
-    "-J"
-    "-D"
-    "-U"
-)
-for flag in "${_WHITELISTED_FLAGS_MAYBE_SPACE_ARG[@]}"; do
-    _WHITELISTED_REGEX="${_WHITELISTED_REGEX}|(${flag}.+)"
-done
-# Only a whole flag matches, not a name such as my-Stuff.f95
-_WHITELISTED_REGEX="^(${_WHITELISTED_REGEX})$"
+# Removes from `args` the flags that the driver does not know, by its errors
+# in `$1`, the output of `flang -###`
+function remove_unknown_flags {
+    local arg prev='' known=()
+    for arg in ${args[@]+"${args[@]}"}; do
+        # Flang can add `; did you mean '<flag>'?` after the second form
+        if [[ ! ${prev} =~ ${value_flag_re} &&
+            ($1 == *"error: unknown argument: '${arg}'"* ||
+            $1 == *"error: unknown argument '${arg}';"*) ]]; then
+            echo "Removed unknown flag: ${arg}" >&2
+        else
+            known+=("${arg}")
+        fi
+        prev=${arg}
+    done
+    args=(${known[@]+"${known[@]}"})
+}
 
-declare -r -a _WHITELISTED_FLAGS_YES_SPACE_ARG=(
-    "-module-dir"
-    "-x"
-)
-_WHITELISTED_OPT_ARG_REGEX="(${_WHITELISTED_FLAGS_YES_SPACE_ARG[0]})"
-for flag in "${_WHITELISTED_FLAGS_YES_SPACE_ARG[@]:1}"; do
-    _WHITELISTED_OPT_ARG_REGEX="${_WHITELISTED_OPT_ARG_REGEX}|(${flag})"
-done
-for flag in "${_WHITELISTED_FLAGS_MAYBE_SPACE_ARG[@]}"; do
-    _WHITELISTED_OPT_ARG_REGEX="${_WHITELISTED_OPT_ARG_REGEX}|(${flag})"
-done
-# Only the whole flag takes the next argument, not a name such as other-x.f95
-_WHITELISTED_OPT_ARG_REGEX="^(${_WHITELISTED_OPT_ARG_REGEX})$"
+# Sets `fc1_args` to the flags of `args` that `-fc1` reads as the driver
+# does, for when the driver does not translate `args`
+function select_known_fc1_args {
+    local arg is_value=false
+    local flag_re='cpp|nocpp|P|w|Werror|pedantic|pthread|falternative-parameter-statement'
+    flag_re+='|fbackslash|fdefault-(double|integer|real)-8|ffixed-form|ffree-form'
+    flag_re+='|fimplicit-none|flogical-abbreviations|fopenacc|fopenmp|funderscoring'
+    flag_re+='|fxor-operator|(ffixed-line-length|finput-charset|fopenmp-version|std)=.*'
+    flag_re="^-(${flag_re}|[DIJU].*|module-dir)\$"
+    fc1_args=()
+    for arg in ${args[@]+"${args[@]}"}; do
+        if $is_value || [[ ${arg} =~ ${flag_re} ]]; then
+            fc1_args+=("${arg}")
+        else
+            echo "Removed unknown flag: ${arg}" >&2
+        fi
+        if ! $is_value && [[ ${arg} =~ ^-([DIJU]|module-dir)$ ]]; then
+            is_value=true
+        else
+            is_value=false
+        fi
+    done
+}
 
-# echo "WHITELISTED_REGEX: ${_WHITELISTED_REGEX}"
-# echo "BLACKLISTED_REGEX: ${_BLACKLISTED_REGEX}"
-# echo "WHITELISTED_WARNING_REGEX: ${_WHITELISTED_WARNING_REGEX}"
-# echo "WHITELISTED_OPT_ARG_REGEX: ${_WHITELISTED_OPT_ARG_REGEX}"
-
+# The flags for the driver that take the next argument
+value_flag_re='^-([DIJU]|module-dir|fintrinsic-modules-path|isysroot|resource-dir)$'
+# The flags that fparse-llvm removes with the next argument
+removed_value_flag_re='^(--?o|--output|--config|-x|-M[FTQ]|-[BLl]|-rpath|-X[a-z].*'
+removed_value_flag_re+='|-m(llvm|mlir)|-target|-arch)$'
 
 # Loop over the arguments and check for the output file -o flag and it's argument
 # If found, set the output file name to the argument following the -o flag and remove the -o flag and argument from the argument list
@@ -317,7 +297,8 @@ expecting_parse_excluded_modules=false
 expecting_mpi=false
 # After `--`, -o is a build option, not the output, and its value is no source
 after_dashes=false
-expecting_build_output=false
+# The value of a flag that is removed
+expecting_removed_value=false
 # The number of -o and --tau_output options
 output_options=0
 unknown_o_option=
@@ -349,9 +330,9 @@ for arg in "$@"; do
         shift
         continue
         #echo "args remaining: $*"
-    elif $expecting_build_output; then
-        echo "Removed build output: $arg" >&2
-        expecting_build_output=false
+    elif $expecting_removed_value; then
+        echo "Removed flag value: $arg" >&2
+        expecting_removed_value=false
         shift
         continue
     elif $expecting_config_file; then
@@ -427,9 +408,11 @@ for arg in "$@"; do
         unknown_o_option="$arg"
         shift || true
     # After `--`, also --output, which Clang reads as -o, and --o, as before
-    # `--`; Clang reads -output as -o utput
-    elif [[ $arg =~ ^(--?o|--output)$ ]]; then
-        expecting_build_output=true
+    # `--`; Clang reads -output as -o utput. Also the flags with a separate
+    # value that the parse does not need. The value of -Xflang could name
+    # another output of -fc1, or a library to load.
+    elif [[ $arg =~ ${removed_value_flag_re} ]]; then
+        expecting_removed_value=true
         echo "Removed build flag: $arg" >&2
         shift || true
     elif [[ $arg == --tau_select_file ]]; then
@@ -459,34 +442,38 @@ for arg in "$@"; do
         shift || true
         #echo "args remaining: $*"
     # Begin sanitizing options/flags that cause the frontend plugin to throw an error
-    elif [[ ${arg:-} =~ $_BLACKLISTED_REGEX ]]; then
+    elif [[ $arg == -- || $arg == -Wl,* ]]; then
         if [[ $arg == -- ]]; then
             after_dashes=true
         fi
         shift || true
         echo "Removed blacklisted flag: $arg" >&2
-    elif [[ "${arg:-}" =~ $_WHITELISTED_WARNING_REGEX ]]; then
-        # Only safe to do after ensuring -Wl,* blacklisted flag is removed
-        if [[ "${arg:-}" == -Werror ]]; then
+    elif [[ $arg == -W* ]]; then
+        # Flang -fc1 of some versions refuses each warning flag but -Werror
+        if [[ $arg == -Werror ]]; then
             args+=("$arg")
         fi
-        # Flang frontend doesn't (yet) support -Wall, -Wextra, etc. only -Werror, so throw others away
         shift || true
-        #echo "Added whitelisted warning flag: $arg"
     # Flang refuses it without -fdefault-real-8, but gfortran accepts it, so
     # the check after the loop forwards it only with -fdefault-real-8
     elif [[ $arg == -fdefault-double-8 ]]; then
         default_double_8=true
         shift || true
-    elif [[ ${arg:-} =~ ${_WHITELISTED_REGEX} ]]; then
-        args+=("$arg")
+    elif is_build_only_flag "$arg"; then
+        echo "Removed build flag: $arg" >&2
         shift || true
-        #echo "Added whitelisted flag: $arg"
-    elif [[ ${arg:-} =~ ${_WHITELISTED_OPT_ARG_REGEX} ]]; then
+    elif is_action_flag "$arg"; then
+        echo "Removed action flag: $arg" >&2
+        shift || true
+    # Flang -fc1 stops for another standard, and the driver does not check
+    # it. In -xHost, Flang reads the value of -x, and `-` is standard input.
+    elif [[ $arg =~ ^--?std= && $arg != *-std=f2018 || $arg == -x* || $arg == - ]]; then
+        echo "Removed unsupported flag: $arg" >&2
+        shift || true
+    elif [[ $arg =~ ${value_flag_re} ]]; then
         args+=("$arg")
         expecting_arg_to_forward=true
         shift || true
-        #echo "Added whitelisted flag with argument: $arg"
     # Before `--`, a file is a source, even as the value of an unknown flag,
     # so build flags go after `--`; after it, as in C, a word is a build
     # argument
@@ -498,7 +485,8 @@ for arg in "$@"; do
         others+=("$arg")
         shift || true
     else
-        echo "Removed unknown flag: $arg" >&2
+        # The driver tells whether it knows the flag
+        args+=("$arg")
         shift || true
     fi
     inputs+=("$arg")
@@ -659,24 +647,38 @@ case ${input_file:-} in
     *.FTN) args=(-ffixed-form -cpp ${args[@]+"${args[@]}"}) ;;
 esac
 
-# Ask the driver to translate the build flags: `-###` prints on stderr the
+# Asks the driver to translate the flags `$@`: `-###` prints on stderr the
 # version and the -fc1 command that the driver would run, and runs nothing.
 # /dev/null stands for the source, because the driver does not read each
 # extension that -fc1 reads, such as .f18. With `-x f95`, Flang 19 drops -D
 # and -I, and Flang 20 adds -ffixed-form. Unlike -fc1, the driver also reads
-# flags from configuration files such as flang.cfg, and edits its arguments
-# from FCC_OVERRIDE_OPTIONS.
+# flags from configuration files such as flang.cfg, and from Flang 21 on, it
+# edits its arguments from FCC_OVERRIDE_OPTIONS.
+function probe_driver {
+    (
+        unset FCC_OVERRIDE_OPTIONS
+        "${flang_exe}" '-###' -c --no-default-config "$@" \
+            -fno-color-diagnostics -x f95-cpp-input /dev/null || true
+    )
+}
+# A quote comes before the version only in a message about a flag
+version_re=$'(^|\n)[^\'\n]*version (([0-9]+)\\.[0-9.]*)'
+driver_error=
 if $version; then
     flang_out="$("${flang_exe}" --version || true)"
 else
-    flang_out="$(unset FCC_OVERRIDE_OPTIONS
-        "${flang_exe}" '-###' -c --no-default-config ${args[@]+"${args[@]}"} \
-            -fno-color-diagnostics -x f95-cpp-input /dev/null 2>&1 >/dev/null || true)"
+    flang_out="$(probe_driver ${args[@]+"${args[@]}"} 2>&1 >/dev/null)"
+    remove_unknown_flags "${flang_out}"
+    driver_error="$(other_driver_error "${flang_out}")"
+    if ! read_driver_args "${flang_out}" || [[ ! ${flang_out} =~ ${version_re} ]]; then
+        driver_error="${driver_error:-it does not print exactly one -fc1 command}"
+        # A flag such as -dumpversion replaces the output of `-###`
+        flang_out="$(probe_driver 2>&1 >/dev/null)"
+        read_driver_args "${flang_out}" || true
+    fi
 fi
 # The plugin only loads into the LLVM major version it was built with
 flang_major=unknown
-# A quote comes before the version only in a message about a flag
-version_re=$'(^|\n)[^\'\n]*version (([0-9]+)\\.[0-9.]*)'
 if [[ ${flang_out} =~ ${version_re} ]]; then
     flang_major="${BASH_REMATCH[3]}"
     # For the hint when Flang refuses a module file
@@ -724,16 +726,12 @@ fi
 
 echo "output file: ${output_file:-\"<None given>\" }" >&2
 
-driver_error="$(other_driver_error "${flang_out}")"
-if ! read_driver_args "${flang_out}"; then
-    driver_error="${driver_error:-it does not print exactly one -fc1 command}"
-fi
 select_fc1_args
 if [[ -n ${driver_error} ]]; then
     echo "WARNING: '${flang_exe} -###' cannot translate the compiler flags:" >&2
     echo "  ${driver_error}" >&2
     echo "  SALT-FM uses only the flags that it knows, as they are." >&2
-    fc1_args=(${args[@]+"${args[@]}"})
+    select_known_fc1_args
 fi
 echo "Remaining Arguments: ${args[*]:-}" >&2
 

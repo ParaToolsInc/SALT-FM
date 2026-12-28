@@ -7,6 +7,7 @@
 #   error:    also an error that is not about an unknown flag
 #   none:     no -fc1 command
 #   two:      the -fc1 command two times
+# With -dumpversion, -### prints only the number of the version, on stdout.
 # STUB_INTRINSIC_MODS is the intrinsic module directory to print.
 print_fc1_command() {
   local arg
@@ -26,6 +27,10 @@ if [[ $1 == --version ]]; then
 fi
 if [[ $1 == '-###' ]]; then
   shift
+  if [[ " $* " == *" -dumpversion "* ]]; then
+    echo "@_fx_major@.0.0"
+    exit 0
+  fi
   {
     if [[ ${STUB_PROBE:-} == unknown ]]; then
       echo "flang: error: unknown argument: '-version 1.0'"
