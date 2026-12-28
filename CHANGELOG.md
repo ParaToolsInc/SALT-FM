@@ -12,13 +12,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   those for perfstubs, ITT, NVTX, and ROCTX do, `saltfm` warns and
   inserts the C code as before. `--tau_use_cxx_api=false` also selects
   the C API, which is not supported for C++
-  ([#TBD](https://github.com/ParaToolsInc/SALT-FM/pull/TBD) by @zbeekman,
+  ([#160](https://github.com/ParaToolsInc/SALT-FM/pull/160) by @zbeekman,
   closes [#146](https://github.com/ParaToolsInc/SALT-FM/issues/146),
   reported by @giltirn).
 - When a macro keeps SALT-FM from instrumenting a C or C++ function,
   the warning says whether it gives the opening brace, the closing
   brace, or a `return` statement
-  ([#TBD](https://github.com/ParaToolsInc/SALT-FM/pull/TBD) by @zbeekman).
+  ([#160](https://github.com/ParaToolsInc/SALT-FM/pull/160) by @zbeekman).
 
 ## [0.7.0] - 2026-12-20
 
