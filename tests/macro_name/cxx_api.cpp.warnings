@@ -1,1 +1,1 @@
-[SALT] cxx_api.cpp:14: warning: not instrumenting function 'int k(void)': a macro gives its braces or a return statement
+[SALT] cxx_api.cpp:14: warning: not instrumenting function 'int k(void)': a macro gives its opening brace

@@ -15,6 +15,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([#TBD](https://github.com/ParaToolsInc/SALT-FM/pull/TBD) by @zbeekman,
   closes [#146](https://github.com/ParaToolsInc/SALT-FM/issues/146),
   reported by @giltirn).
+- When a macro keeps SALT-FM from instrumenting a C or C++ function,
+  the warning says whether it gives the opening brace, the closing
+  brace, or a `return` statement
+  ([#TBD](https://github.com/ParaToolsInc/SALT-FM/pull/TBD) by @zbeekman).
 
 ## [0.7.0] - 2026-12-20
 

@@ -786,13 +786,14 @@ std::string makeFuncAndTimerNames(FunctionDecl *func, ASTContext *context, Sourc
     return src_mgr.getFilename(begin).str();
 }
 
-// Why timer code cannot go at `loc`, in `file`, the file that holds the
-// function, or "" if it can
-static std::string whyNoCodeAt(const SourceManager &src_mgr, SourceLocation loc, FileID file)
+// Returns why timer code cannot go at `loc`, or "" if it can. `file` is the
+// file that contains the function. `what` names the code at `loc` for the
+// message, such as "its opening brace".
+static std::string whyNoCodeAt(const SourceManager &src_mgr, SourceLocation loc, FileID file, const char *what)
 {
     if (loc.isMacroID())
     {
-        return "a macro gives its braces or a return statement";
+        return std::string("a macro gives ") + what;
     }
     if (src_mgr.getFileID(loc) != file)
     {
@@ -923,7 +924,7 @@ class FindReturnVisitor : public RecursiveASTVisitor<FindReturnVisitor>
         {
             return "a return statement holds a method that gets timer code";
         }
-        std::string why = whyNoCodeAt(src_mgr, ret->getReturnLoc(), file);
+        std::string why = whyNoCodeAt(src_mgr, ret->getReturnLoc(), file, "a return statement");
         if (!why.empty())
         {
             return why;
@@ -946,7 +947,7 @@ class FindReturnVisitor : public RecursiveASTVisitor<FindReturnVisitor>
         {
             return "a timer stop would go at a statement that ends in a macro";
         }
-        why = whyNoCodeAt(src_mgr, next->getLocation(), file);
+        why = whyNoCodeAt(src_mgr, next->getLocation(), file, "a return statement");
         if (why.empty())
         {
             semi = next->getLocation();
@@ -1074,10 +1075,12 @@ class FindFunctionVisitor : public RecursiveASTVisitor<FindFunctionVisitor>
             // so they cannot go where a macro or another file gives the braces
             // or a `return`
             const SourceRange body = func->getBody()->getSourceRange();
-            const std::string begin_skip = whyNoCodeAt(src_mgr, body.getBegin(), return_visitor.file);
-            const std::string end_skip = return_visitor.end_skip.empty()
-                                             ? whyNoCodeAt(src_mgr, body.getEnd(), return_visitor.file)
-                                             : return_visitor.end_skip;
+            const std::string begin_skip =
+                whyNoCodeAt(src_mgr, body.getBegin(), return_visitor.file, "its opening brace");
+            const std::string end_skip =
+                return_visitor.end_skip.empty()
+                    ? whyNoCodeAt(src_mgr, body.getEnd(), return_visitor.file, "its closing brace")
+                    : return_visitor.end_skip;
             for (size_t i = first; i < inst_locs.size(); i++)
             {
                 inst_locs[i]->begin_skip = begin_skip;
