@@ -242,7 +242,7 @@ function select_fc1_args {
         case ${arg} in
             -o | -x) i=$((i + 1)) ;;
             # The next argument is a value, also when it looks like a flag
-            -D | -U | -I | -module-dir | -fintrinsic-modules-path)
+            -D | -U | -I | -module-dir | -fintrinsic-modules-path | -resource-dir | -opt-record-*)
                 i=$((i + 1))
                 fc1_args+=("${arg}" "${driver_args[i]}")
                 if [[ ${arg} == -fintrinsic-modules-path ]]; then
@@ -316,8 +316,9 @@ function select_known_fc1_args {
 # The flags for the driver that take the next argument
 value_flag_re='^-([DIJU]|module-dir|fintrinsic-modules-path|isysroot|resource-dir)$'
 # The flags that fparse-llvm removes with the next argument
-removed_value_flag_re='^(--?o|--output|--config|-x|-M[FTQ]|-[BLl]|-rpath|-X[a-z].*'
-removed_value_flag_re+='|-m(llvm|mlir)|-target|-arch)$'
+removed_value_flag_re='^(--?o|--output|--config|-x|-M[FTQ]|-[BLl]|-rpath|-target|-arch'
+removed_value_flag_re+='|-X(flang|linker|assembler|preprocessor|clang|arch_.*|openmp-target.*)'
+removed_value_flag_re+='|-Xoffload-(compiler|linker).*|-m(llvm|mlir))$'
 
 # Loop over the arguments and check for the output file -o flag and it's argument
 # If found, set the output file name to the argument following the -o flag and remove the -o flag and argument from the argument list

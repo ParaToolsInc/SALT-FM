@@ -5782,7 +5782,11 @@ if(TEST_FORTRAN)
       "-fno-implicit-none|-fno-implicit-none|19"
       "-fimplicit-none-ext|-fimplicit-none-ext|21"
       "-fbackslash|-fbackslash|19" "-fno-backslash|-fno-backslash|19"
-      "-funsigned|-funsigned|20")
+      "-funsigned|-funsigned|20"
+      # These values look like the output, the input, and its language
+      "-resource-dir=-o|-resource-dir -o|19"
+      "-foptimization-record-file=/dev/null|-opt-record-file /dev/null|19"
+      "-foptimization-record-passes=-x|-opt-record-passes -x|19")
     add_test(NAME fortran_driver_flags
       COMMAND ${CMAKE_COMMAND}
         -DSALTFM=${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/saltfm
@@ -5881,13 +5885,17 @@ if(TEST_FORTRAN)
       FLAGS ${_unknown_flags} -fp-model precise
       LOG ${_unknown_log} "Removed unknown flag: -fp-model"
         "Removed unknown flag: precise")
+    # An unknown -X flag does not have the next flag as its value.
+    _salt_add_build_flags_test(unknown_x SRC openmp-sentinel.f90
+      FLAGS -Xfoo -fopenmp SYNTAX_FLAGS -fopenmp
+      LOG "Removed unknown flag: -Xfoo")
     # The driver knows these flags, but -fc1 refuses the first two, and the
     # driver reads the value of -x in the last one.
     _salt_add_build_flags_test(unsupported FLAGS -std=f2008 --std=legacy -xHost
       LOG "Removed unsupported flag: -std=f2008"
         "Removed unsupported flag: --std=legacy" "Removed unsupported flag: -xHost")
     # The driver passes on some code generation flags that -fc1 refuses, such
-    # as -Os. The value of -l or -target is not a source.
+    # as -Os. The value of -l, -target, or a -X flag is not a source.
     set(_build_flags -O3 -Os -Og -Oz -flto -fveclib=libmvec -march=native -mavx2
       -mcmodel=tiny -mno-unsafe-fp-atomics -fno-atomic-remote-memory
       -fatomic-fine-grained-memory --target=sparc-sun-solaris
@@ -5896,7 +5904,11 @@ if(TEST_FORTRAN)
     list(TRANSFORM _build_log PREPEND "Removed build flag: ")
     _salt_add_build_flags_test(code_generation
       FLAGS -Werror -Wall -Wextra -Wno-unused -c -g -fPIC -L. -lm -l other.f90
-        -shared -target sparc-sun-solaris ${_build_flags}
+        -shared -target sparc-sun-solaris -Xlinker other.f90
+        -Xassembler other.f90 -Xpreprocessor other.f90 -Xclang other.f90
+        -Xarch_host other.f90 -Xopenmp-target=nvptx64 other.f90
+        -Xoffload-compiler other.f90 -Xoffload-linkernvptx64 other.f90
+        ${_build_flags}
       LOG ${_build_log} "Removed flag value: other.f90"
         "Removed flag value: sparc-sun-solaris")
     # The driver refuses this value of gfortran's -flto. The other flag must
