@@ -2,10 +2,11 @@
 # that the `#line` directives of SRC give the lines after it: the
 # preprocessor `COMPILER -E` must report each `#warning` line of SRC at
 # the same file, line, and column in the output OUT, which saltfm writes
-# with CONFIG, as in SRC. OUT must also compile.
+# with CONFIG and the options ARGS, as in SRC. OUT must also compile.
 #
 # Usage: cmake -DSALTFM=<saltfm> -DCONFIG=<config> -DCOMPILER=<compiler>
-#          -DSRC=<source> -DOUT=<output> -P check_line_map.cmake
+#          -DSRC=<source> -DOUT=<output> [-DARGS=<option>[;<option>...]]
+#          -P check_line_map.cmake
 
 # Sets `var` to the list of warnings that `COMPILER -E` reports for
 # `file`, each with its position.
@@ -20,7 +21,7 @@ function(_warnings file var)
 endfunction()
 
 execute_process(COMMAND "${SALTFM}" "--config_file=${CONFIG}"
-  "--tau_output=${OUT}" "${SRC}" RESULT_VARIABLE _rc)
+  "--tau_output=${OUT}" ${ARGS} "${SRC}" RESULT_VARIABLE _rc)
 if(NOT _rc EQUAL 0)
   message(FATAL_ERROR "exit status ${_rc}: saltfm ${SRC}")
 endif()

@@ -965,7 +965,7 @@ set_property(DIRECTORY APPEND PROPERTY ADDITIONAL_CLEAN_FILES
 
 # Fixture <sub>_dir creates test-output/<sub>, so `ctest -R <test>` works
 # in a fresh build directory. The TAU and user-mod fixtures are below.
-set(_salt_test_output_subdirs instrument sif fabricate output_error)
+set(_salt_test_output_subdirs instrument sif fabricate output_error timer_api)
 if(TEST_FORTRAN)
   list(APPEND _salt_test_output_subdirs flang_exe)
 endif()
@@ -1281,13 +1281,13 @@ set_tests_properties(check_pure_virtual_skips_bodyless
   LABELS "lang:CXX;phase:check"
   PASS_REGULAR_EXPRESSION "TAU_PROFILE_SET_NODE"
   FAIL_REGULAR_EXPRESSION
-    "TAU_PROFILE_TIMER[^\n]*Abstract::unimplemented;TAU_PROFILE_TIMER[^\n]*undefined_free_fn"
+    "TAU_PROFILE[(][^\n]*Abstract::unimplemented;TAU_PROFILE[(][^\n]*undefined_free_fn"
 )
 
 # A function defaulted outside its class has no body in braces, so it
 # gets no TAU calls, with either API, and the output compiles (#119).
 foreach(api capi cxxapi)
-  set(_args "")
+  set(_args --tau_use_cxx_api=false)
   if(api STREQUAL "cxxapi")
     set(_args --tau_use_cxx_api)
   endif()
@@ -1336,9 +1336,9 @@ set_tests_properties(instrument_inline_off
 add_test(NAME check_inline_off_skips_inline
   COMMAND ${CMAKE_COMMAND} -E cat instrument_inline_off.inst.cpp)
 set(_inline_fail
-  "TAU_PROFILE_TIMER[^\n]*method_in_class_body"
-  "TAU_PROFILE_TIMER[^\n]*free_fn_marked_inline"
-  "TAU_PROFILE_TIMER[^\n]*declared_then_inline")
+  "TAU_PROFILE[(][^\n]*method_in_class_body"
+  "TAU_PROFILE[(][^\n]*free_fn_marked_inline"
+  "TAU_PROFILE[(][^\n]*declared_then_inline")
 set_tests_properties(check_inline_off_skips_inline
   PROPERTIES
   FIXTURES_REQUIRED instrument_inline_off
@@ -1350,7 +1350,7 @@ set_tests_properties(check_inline_off_skips_inline
 add_test(NAME instrument_inline_on
   COMMAND
     ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/saltfm
-    --tau_instrument_inline
+    --tau_instrument_inline --tau_use_cxx_api=false
     --tau_output=instrument_inline_on.inst.cpp
     ${CMAKE_SOURCE_DIR}/tests/instrument_inline.cpp)
 set_tests_properties(instrument_inline_on
@@ -1459,8 +1459,8 @@ add_test(NAME check_lang_cxx_header_issue142
   COMMAND ${CMAKE_COMMAND} -E cat lang_cxx_header_issue142.inst.h)
 # A `;` in a test property splits the regular expression into a list, so
 # it is written [;].
-string(CONCAT _issue142_timer "TAU_PROFILE_TIMER[^\n]*\"int Test::hello\\(void\\) [^\n]*\n"
-  ".*\\{ int inst_ret_val = +1234[;] TAU_PROFILE_STOP\\(tautimer\\)[;] return inst_ret_val[;] \\}")
+string(CONCAT _issue142_timer "TAU_PROFILE[(]\"int Test::hello\\(void\\) [^\n]*\n"
+  ".* return 1234[;]")
 set_tests_properties(check_lang_cxx_header_issue142
   PROPERTIES
   FIXTURES_REQUIRED instrument_lang_cxx_header_issue142
@@ -1532,7 +1532,7 @@ add_test(NAME check_lang_cxx_pragma_once
 set_tests_properties(check_lang_cxx_pragma_once PROPERTIES
   FIXTURES_REQUIRED instrument_lang_cxx_pragma_once
   LABELS "lang:CXX;phase:check"
-  PASS_REGULAR_EXPRESSION "TAU_PROFILE_TIMER[^\n]*\"int pragma_once::twice\\(int\\) ")
+  PASS_REGULAR_EXPRESSION "TAU_PROFILE[(]\"int pragma_once::twice\\(int\\) ")
 _salt_in_test_output(instrument instrument_lang_cxx_pragma_once
   check_lang_cxx_pragma_once)
 _salt_add_syntax_test(instrument_lang_cxx_pragma_once lang_cxx_pragma_once.h
@@ -1987,7 +1987,7 @@ _salt_add_clang_error_test(tau_output_twice_c tau_output_twice_c.out "lang:C"
 _salt_add_clang_error_test(o_before_source_cxx o_before_source_cxx.out
   "lang:CXX" c11test.cpp DEFAULT_OUTPUT EXIT_ZERO
   CHECK "-s o_before_source_cxx.out" ARGS -o o_before_source_cxx.out
-  OUT "TAU_PROFILE_START")
+  OUT "TAU_PROFILE(")
 # Adds o_<form>_<name>: saltfm on `src` (relative to tests/) with the
 # output o_<form>_<name><ext> given as -o=<file>, --o <file>, or
 # --o=<file>, which LLVM's option parser also reads as -o <file>.
@@ -2150,7 +2150,7 @@ foreach(key program_insert procedure_begin_insert procedure_end_insert)
   _salt_config_edit(REGEX "\n  ${key}:[^\n]*(\n    [^\n]*)*" "" "${_tau_config}" _config)
   file(WRITE ${_config_errors}/no_${key}.yaml "${_config}")
 endforeach()
-# config_errors/cxx_api.yaml has only the keys that --tau_use_cxx_api
+# config_errors/cxx_api.yaml has only the keys that TAU's C++ API
 # uses, and fortran.yaml only `Fortran`.
 set(_config "${_tau_config}")
 foreach(key main_insert function_begin_insert function_end_insert)
@@ -2389,6 +2389,116 @@ _salt_add_clang_error_test(config_ok_cxx_api_cxx config_ok_cxx_api_cxx.out
   "lang:CXX" c11test.cpp EXIT_ZERO CHECK "-s config_ok_cxx_api_cxx.out"
   ARGS --config_file=${_config_errors}/cxx_api.yaml --tau_use_cxx_api
   OUT "TAU_PROFILE(")
+# So does a C++ source without --tau_use_cxx_api.
+_salt_add_clang_error_test(config_ok_cxx_api_default_cxx
+  config_ok_cxx_api_default_cxx.out "lang:CXX" c11test.cpp EXIT_ZERO
+  CHECK "-s config_ok_cxx_api_default_cxx.out"
+  ARGS --config_file=${_config_errors}/cxx_api.yaml OUT "TAU_PROFILE(")
+# When the configuration file lacks a `_scope` key, a C++ source uses the
+# C API, with one warning, unless --tau_use_cxx_api=false asks for it.
+foreach(key main_insert_scope function_begin_insert_scope)
+  set(_name config_fallback_no_${key}_cxx)
+  _salt_add_clang_error_test(${_name} ${_name}.out "lang:CXX" c11test.cpp
+    EXIT_ZERO CHECK "$(grep -c WARNING: ${_name}.log) -eq 1"
+    ARGS --config_file=${_config_errors}/no_${key}.yaml
+    LOG "WARNING: '${key}' key not found in the configuration file"
+    OUT "TAU_PROFILE_START" "TAU_PROFILE_STOP" NOT_OUT "TAU_PROFILE(")
+endforeach()
+_salt_add_clang_error_test(config_no_fallback_warning_cxx
+  config_no_fallback_warning_cxx.out "lang:CXX" c11test.cpp EXIT_ZERO
+  CHECK "-s config_no_fallback_warning_cxx.out"
+  ARGS --config_file=${_config_errors}/no_main_insert_scope.yaml
+  --tau_use_cxx_api=false NOT_LOG "WARNING:" OUT "TAU_PROFILE_START")
+# The NVTX, ROCTX, ITT, and perfstubs configuration files have no `_scope`
+# keys. Their headers are not here, so the outputs do not compile.
+foreach(cfg nvtx roctx itt perfstubs)
+  set(_name config_fallback_${cfg}_cxx)
+  set(_stop PERFSTUBS_TIMER_STOP_FUNC)
+  if(cfg STREQUAL "nvtx")
+    set(_stop nvtxRangePop)
+  elseif(cfg STREQUAL "roctx")
+    set(_stop roctxRangePop)
+  endif()
+  _salt_add_clang_error_test(${_name} ${_name}.out "lang:CXX" c11test.cpp
+    EXIT_ZERO CHECK "-s ${_name}.out"
+    ARGS --config_file=${CMAKE_SOURCE_DIR}/config_files/${cfg}_config.yaml
+    LOG "WARNING: 'main_insert_scope' key not found" OUT "${_stop}" NO_SYNTAX)
+endforeach()
+
+# SALT-FM selects TAU's API by the language that Clang reads a source in
+# (#146). In C++, a scoped timer stops at the end of the function. In C,
+# the timer stops at each `return` statement. One run of saltfm can use
+# both. It reads header.h as C, so the output of header.h uses the C API,
+# also for the function that only cxx_source.cpp sees.
+set(_dir ${CMAKE_SOURCE_DIR}/tests/timer_api)
+add_test(NAME instrument_timer_api
+  COMMAND ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/saltfm
+    ${_dir}/cxx_source.cpp ${_dir}/header.h ${_dir}/c_source.c)
+set_tests_properties(instrument_timer_api PROPERTIES
+  FIXTURES_SETUP timer_api
+  LABELS "lang:CXX;phase:instrument"
+  PASS_REGULAR_EXPRESSION "[Ii]nstrumentation:"
+  FAIL_REGULAR_EXPRESSION "error:")
+set(_stop "[^\n]*\n[^}]*TAU_PROFILE_START[^}]*TAU_PROFILE_STOP")
+set(_pass_cxx_source.inst.cpp "TAU_PROFILE[(]\"int use[(]int[)] ")
+set(_pass_header.inst.h
+  "\"int shared[(]int[)] ${_stop}.*\"int cxx_only[(]int[)] ${_stop}")
+set(_pass_c_source.inst.c "\"int half[(]int[)] ${_stop}")
+foreach(out cxx_source.inst.cpp header.inst.h c_source.inst.c)
+  string(REGEX REPLACE "[.].*" "" _name ${out})
+  string(REPLACE ".inst" "" _src ${out})
+  set(_fail "TAU_PROFILE[(]")
+  set(_label "lang:C")
+  set(_lang "")
+  if(_src STREQUAL "cxx_source.cpp")
+    set(_fail "TAU_PROFILE_(TIMER|START|STOP)")
+    set(_label "lang:CXX")
+  elseif(_src STREQUAL "header.h")
+    set(_lang LANG CXX)
+  endif()
+  add_test(NAME check_timer_api_${_name} COMMAND ${CMAKE_COMMAND} -E cat ${out})
+  set_tests_properties(check_timer_api_${_name} PROPERTIES
+    FIXTURES_REQUIRED timer_api
+    PASS_REGULAR_EXPRESSION "${_pass_${out}}"
+    FAIL_REGULAR_EXPRESSION "${_fail}"
+    LABELS "${_label};phase:check")
+  _salt_in_test_output(timer_api check_timer_api_${_name})
+  _salt_add_syntax_test(check_timer_api_${_name} timer_api/${_src} ${out} ${_lang})
+endforeach()
+_salt_in_test_output(timer_api instrument_timer_api)
+# The extension of the source does not matter.
+_salt_add_clang_error_test(timer_api_cpp_as_c timer_api_cpp_as_c.inst.cpp
+  "lang:C" fabricate_control.cpp EXIT_ZERO
+  CHECK "-s timer_api_cpp_as_c.inst.cpp" ARGS --lang=c
+  OUT "TAU_PROFILE_START" NOT_OUT "TAU_PROFILE(")
+# --tau_use_cxx_api selects the C++ API for C too, where TAU's header
+# defines TAU_PROFILE as empty. The stand-in header defines it only for
+# C++, so without TAU the output does not compile.
+_salt_add_clang_error_test(timer_api_c_forced timer_api_c_forced.inst.c
+  "lang:C" hello.c EXIT_ZERO CHECK "-s timer_api_c_forced.inst.c"
+  ARGS --tau_use_cxx_api OUT "TAU_PROFILE(" NOT_OUT "TAU_PROFILE_START"
+  NO_SYNTAX)
+# The `return` statements of C++ methods stay as written: a move from a
+# member or an element would empty it, and a parse without <string>, or
+# without a class, can get the return type wrong (#146). The output
+# compiles only with both.
+set(_flags_no_string "")
+set(_flags_no_class -DINCLUDE_STRING)
+set(_flags_all -DINCLUDE_STRING -DUndefinedClass=Palette)
+foreach(case no_string no_class all)
+  set(_name timer_api_return_member_${case})
+  _salt_add_clang_error_test(${_name} ${_name}.inst.h "lang:CXX;fabricate"
+    timer_api/return_member.h EXIT_ZERO CHECK "-s ${_name}.inst.h"
+    ARGS --tau_instrument_inline --tau_fabricate_unknown_types
+    TAIL -- -x c++ ${_flags_${case}}
+    OUT "Palette::Palette(void)  " "Printer::Printer(Palette &)  "
+    "Printer::member(void)  " "Printer::referenced(void)  "
+    "Printer::of_undefined_class(void)  " "TAU_PROFILE(" "return name"
+    NOT_OUT "TAU_PROFILE_TIMER" "TAU_PROFILE_STOP" "std::move" "inst_ret_val"
+    NO_SYNTAX)
+endforeach()
+_salt_add_syntax_test(timer_api_return_member_all timer_api/return_member.h
+  timer_api_return_member_all.inst.h LANG CXX FLAGS ${_flags_all})
 # A selective instrumentation file that cannot be read, or a directory,
 # stops saltfm too.
 set(_no_such_sif ${CMAKE_SOURCE_DIR}/tests/sif/no_such_file.tau)
@@ -2716,7 +2826,7 @@ function(_sif_check_file_excluded test_name)
   set_tests_properties(check_sif_${test_name}
     PROPERTIES
     PASS_REGULAR_EXPRESSION "TAU_PROFILE_SET_NODE"
-    FAIL_REGULAR_EXPRESSION "TAU_PROFILE_TIMER"
+    FAIL_REGULAR_EXPRESSION "TAU_PROFILE(_TIMER)?[(]"
   )
 endfunction()
 
@@ -2739,6 +2849,9 @@ foreach(level routine file)
     tests/sif/file_exclude_nomain_c.tau
     ARGS --tau_excluded_main_setup=${level} --config_file=${_config_parse_error})
 endforeach()
+add_sif_test_no_output(bad_config_file_cpp cpp tests/timer_api/cxx_source.cpp
+  tests/sif/file_exclude_all.tau
+  ARGS --tau_excluded_main_setup=file --config_file=${_config_parse_error})
 # An excluded empty source gets an empty copy, not a write error.
 add_sif_test_no_output(file_exclude_empty_c c tests/sif_empty.c tests/sif/file_exclude_empty_c.tau)
 
@@ -2999,7 +3112,7 @@ foreach(lang c cpp)
     PROPERTIES
     PASS_REGULAR_EXPRESSION "${_sif_keep_pattern_${lang}}.*TAU_PROFILE_SET_NODE"
     FAIL_REGULAR_EXPRESSION
-      "TAU_PROFILE_TIMER[^\n]*excluded_routine;TAU_PROFILE_TIMER[^\n]*int main"
+      "TAU_PROFILE(_TIMER)?[(][^\n]*excluded_routine;TAU_PROFILE(_TIMER)?[(][^\n]*int main"
   )
 endforeach()
 if(TEST_FORTRAN)
@@ -3017,7 +3130,7 @@ endif()
 
 # A SIF that excludes the main program removes only its timer; main
 # keeps TAU's setup code (#71).
-set(_sif_main_timer_c "TAU_PROFILE_TIMER[^\n]*int main")
+set(_sif_main_timer_c "TAU_PROFILE(_TIMER)?[(][^\n]*int main")
 set(_sif_main_timer_cpp "${_sif_main_timer_c}")
 foreach(lang IN LISTS _sif_langs)
   add_sif_test(main_excluded_${lang} ${lang} ${_sif_src_${lang}} tests/sif/exclude_main.tau)
@@ -3143,9 +3256,9 @@ endforeach()
 add_sif_test(include_inline_cpp cpp tests/instrument_inline.cpp tests/sif/include_inline_cpp.tau)
 set_tests_properties(check_sif_include_inline_cpp
   PROPERTIES
-  PASS_REGULAR_EXPRESSION "TAU_PROFILE_TIMER[^\n]*free_fn_marked_inline"
+  PASS_REGULAR_EXPRESSION "TAU_PROFILE[(][^\n]*free_fn_marked_inline"
   FAIL_REGULAR_EXPRESSION
-    "TAU_PROFILE_TIMER[^\n]*method_in_class_body;TAU_PROFILE_TIMER[^\n]*int main"
+    "TAU_PROFILE[(][^\n]*method_in_class_body;TAU_PROFILE[(][^\n]*int main"
 )
 
 # saltfm gives cparse-llvm and fparse-llvm the value of
@@ -3565,7 +3678,7 @@ endif()
 # those of `src`.
 # Case is ignored, as Flang versions differ in the case of a program
 # name. The output must also compile, for C and C++ with the timer calls
-# of tests/line_directive/timer.h.
+# of tests/line_directive/timer.h. ARGN are more saltfm options.
 function(_salt_add_line_directive_test name src label)
   set(dir ${CMAKE_SOURCE_DIR}/tests/line_directive)
   get_filename_component(ext ${src} LAST_EXT)
@@ -3584,14 +3697,15 @@ function(_salt_add_line_directive_test name src label)
         sed 's|${dir}/||g' | diff -iu ${dir}/${expected} - &&
       ${compile} -fsyntax-only ${out}"
       ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/saltfm
-      --config_file=${dir}/config.yaml --tau_output=${out} ${dir}/${src})
+      --config_file=${dir}/config.yaml --tau_output=${out} ${ARGN}
+      ${dir}/${src})
   set_tests_properties(line_directive_${name} PROPERTIES
     REQUIRED_FILES ${dir}/${src}
     LABELS "${label};phase:instrument")
   _salt_in_test_output(instrument line_directive_${name})
 endfunction()
 _salt_add_line_directive_test(c mid.c "lang:C")
-_salt_add_line_directive_test(cxx mid.cpp "lang:CXX")
+_salt_add_line_directive_test(cxx mid.cpp "lang:CXX" --tau_use_cxx_api=false)
 # A linemarker, a `#line` directive with no file, which keeps the file,
 # and a file with a `"` and a `\`, which the C string of the name
 # escapes
@@ -3653,7 +3767,7 @@ endif()
 # line_directive_map_<name>: tests/check_line_map.cmake on `src` in
 # tests/line_directive with its config.yaml, run in
 # test-output/instrument, with `compiler`, which must also compile the
-# output.
+# output. ARGN are more saltfm options.
 function(_salt_add_line_map_test name src compiler label)
   set(dir ${CMAKE_SOURCE_DIR}/tests/line_directive)
   get_filename_component(ext ${src} LAST_EXT)
@@ -3662,13 +3776,15 @@ function(_salt_add_line_map_test name src compiler label)
       -DSALTFM=${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}/saltfm
       -DCONFIG=${dir}/config.yaml -DCOMPILER=${compiler}
       -DSRC=${dir}/${src} -DOUT=line_directive_map_${name}.inst${ext}
-      -P ${CMAKE_SOURCE_DIR}/tests/check_line_map.cmake)
+      "-DARGS=${ARGN}" -P ${CMAKE_SOURCE_DIR}/tests/check_line_map.cmake)
   set_tests_properties(line_directive_map_${name} PROPERTIES
     LABELS "${label};phase:instrument")
   _salt_in_test_output(instrument line_directive_map_${name})
 endfunction()
 _salt_add_line_map_test(c map.c ${CMAKE_C_COMPILER} "lang:C")
 _salt_add_line_map_test(cxx map.cpp ${CMAKE_CXX_COMPILER} "lang:CXX")
+_salt_add_line_map_test(cxx_capi map.cpp ${CMAKE_CXX_COMPILER} "lang:CXX"
+  --tau_use_cxx_api=false)
 # Also an insert after a `#line` directive with a `\` and a `""` in the
 # file name, which Flang reads changed, and if-returns with a `#line`
 # directive, also indented, `#warning` lines, or a `#define` continued
@@ -3754,15 +3870,16 @@ _salt_add_macro_name_test(cxx_api cxx_api.cpp --tau_use_cxx_api)
 # tests same_line_<stem>_<lang>_capi for C or C++ source `src` in
 # tests/same_line, where <lang> is its extension, c or cpp, and, for
 # C++, same_line_<stem>_cpp_cxxapi: saltfm, run in
-# test-output/instrument with tests/line_directive/config.yaml, without
-# and with --tau_use_cxx_api. The output, compiled with the timer calls
-# of timer.h there and -I of tests/same_line by the compiler of the
-# language, must exit with the status of the compiled `src`. With
-# EXPECTED, the output must also be <stem>.expected<ext> of `src`, or
-# <stem>.cxx.expected.cpp with --tau_use_cxx_api, without the `#line`
-# directives that saltfm writes, unless LINES, and the blank lines.
-# saltfm must print the warnings of <src>.warnings without
-# --tau_use_cxx_api, or else none.
+# test-output/instrument with tests/line_directive/config.yaml, with
+# --tau_use_cxx_api=false and with --tau_use_cxx_api. The output,
+# compiled with the timer calls of timer.h there and -I of
+# tests/same_line by the compiler of the language, must exit with the
+# status of the compiled `src`. With EXPECTED, the output must also be
+# <stem>.expected<ext> of `src`, or <stem>.cxx.expected.cpp with
+# --tau_use_cxx_api, without the `#line` directives that saltfm writes,
+# unless LINES, and the blank lines.
+# saltfm must print the warnings of <src>.warnings with
+# --tau_use_cxx_api=false, or else none.
 function(_salt_add_same_line_test src)
   cmake_parse_arguments(PARSE_ARGV 1 ARG "EXPECTED;LINES" "" "")
   set(dir ${CMAKE_SOURCE_DIR}/tests/same_line)
@@ -3789,7 +3906,7 @@ function(_salt_add_same_line_test src)
   endif()
   foreach(api IN LISTS apis)
     set(name same_line_${stem}_${lang}_${api})
-    set(args "")
+    set(args --tau_use_cxx_api=false)
     set(expected ${stem}.expected${ext})
     if(api STREQUAL "cxxapi")
       set(args --tau_use_cxx_api)
@@ -3863,14 +3980,16 @@ _salt_add_same_line_test(return_local.cpp EXPECTED)
 _salt_add_clang_error_test(same_line_return_local_inline
   same_line_return_local_inline.inst.cpp "lang:CXX" same_line/return_local.cpp
   EXIT_ZERO CHECK "-s same_line_return_local_inline.inst.cpp"
-  ARGS --tau_instrument_inline OUT "::S::m(void)" "::T::n(int)")
-# A function whose `return` statement holds such a method, in a lambda,
-# gets no timer, but the method, later functions, and main keep theirs
+  ARGS --tau_instrument_inline --tau_use_cxx_api=false
+  OUT "::S::m(void)" "::T::n(int)")
+# With the C API, SALT-FM does not instrument a function whose `return`
+# statement holds such a method, in a lambda, but the method, later
+# functions, and main keep their timers
 _salt_add_clang_error_test(same_line_return_method_inline
   same_line_return_method_inline.inst.cpp "lang:CXX"
   same_line/return_method.cpp
   EXIT_ZERO CHECK "-s same_line_return_method_inline.inst.cpp"
-  ARGS --tau_instrument_inline
+  ARGS --tau_instrument_inline --tau_use_cxx_api=false
   LOG "return_method.cpp:6: warning: not instrumenting function 'int f(void)'"
   "return_method.cpp:7: warning: not instrumenting function 'int g(void)'"
   "': a return statement holds a method that gets timer code"
@@ -3931,9 +4050,9 @@ set(_w "warning: not instrumenting function")
 set(_why "': timer calls cannot go in a")
 set(_flags TAIL -- -std=c++20 SYNTAX_FLAGS -std=c++20 -include ${_dir}/timer.h)
 foreach(api capi cxxapi)
-  set(_args --config_file=${_dir}/config.yaml)
+  set(_args --config_file=${_dir}/config.yaml --tau_use_cxx_api=false)
   if(api STREQUAL "cxxapi")
-    list(APPEND _args --tau_use_cxx_api)
+    set(_args --config_file=${_dir}/config.yaml --tau_use_cxx_api)
   endif()
   _salt_add_clang_error_test(constexpr_inline_${api} constexpr_inline_${api}.inst.cpp
     "lang:CXX" constexpr.cpp EXIT_ZERO CHECK "-s constexpr_inline_${api}.inst.cpp"
@@ -4141,6 +4260,18 @@ add_fabricate_test(nested_ns fabricate_nested_ns.cpp ON
   "test2[(]aa::bb::cc<int>[)]")
 add_fabricate_test(return_type fabricate_return_type.cpp ON
   "qq::rr<float> test3[(]int[)]")
+# With the C API, SALT-FM moves a return value whose class has a
+# nontrivial copy assignment. Fabrication declares a class template but
+# does not define it, so SALT-FM must not ask how a class made from it is
+# copied. The output does not compile, because the source does not declare
+# the class.
+_salt_add_clang_error_test(fabricate_return_type_c_api
+  fabricate_return_type_c_api.inst.cpp "lang:CXX;fabricate"
+  fabricate_return_type.cpp EXIT_ZERO
+  CHECK "-s fabricate_return_type_c_api.inst.cpp"
+  ARGS --tau_fabricate_unknown_types --tau_use_cxx_api=false
+  OUT "{ qq::rr<float> inst_ret_val =  {}; TAU_PROFILE_STOP(tautimer); return inst_ret_val; }"
+  NO_SYNTAX)
 add_fabricate_test(multi_param fabricate_multi_param.cpp ON
   "test4[(]n1::t1<int>, n2::t2<char>[)]")
 add_fabricate_test(case2 fabricate_case2.cpp ON
@@ -4249,12 +4380,12 @@ add_fabricate_test(srctext_zmobius fabricate_srctext_zmobius.cpp ON
 const std::vector<RealD> &, const int, const RealD[)]")
 add_fabricate_test(srctext_default_arg fabricate_srctext_default_arg.cpp ON
   "void withDefault[(]testns::tmpl<int>[)]"
-  "TAU_PROFILE_TIMER[^\n]*tmpl<int> *=")
+  "TAU_PROFILE[(][^\n]*tmpl<int> *=")
 add_fabricate_test(srctext_fallback fabricate_srctext_fallback.cpp ON
   "void fallbackUnnamed[(]int[)]")
 add_fabricate_test(srctext_comment fabricate_srctext_comment.cpp ON
   "void commented[(]std::vector<RealD> &[)]"
-  "TAU_PROFILE_TIMER[^\n]*holds")
+  "TAU_PROFILE[(][^\n]*holds")
 add_fabricate_test(srctext_multiline fabricate_srctext_multiline.cpp ON
   "void multiline[(]std::vector< RealD> &, const int[)]")
 add_fabricate_test(srctext_fn_template fabricate_srctext_fn_template.cpp ON

@@ -1,5 +1,6 @@
 void timer_start(const char *name);
 void timer_stop(void);
+struct timer_scope { timer_scope(const char *name); };
 namespace n {
 int first() {
 #warning first begin

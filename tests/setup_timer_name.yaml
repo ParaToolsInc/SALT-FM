@@ -15,6 +15,10 @@ function_begin_insert:
   - "    TAU_PROFILE_START(tautimer);"
 function_end_insert:
   - "TAU_PROFILE_STOP(tautimer);"
+main_insert_scope:
+  - "    TAU_PROFILE(\"${full_timer_name}\", \" \", TAU_DEFAULT);"
+function_begin_insert_scope:
+  - "    TAU_PROFILE(\"${full_timer_name}\", \" \", TAU_USER);"
 
 Fortran:
   instrumentation: tauFortran

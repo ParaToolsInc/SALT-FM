@@ -78,29 +78,73 @@ static void exit_if_io_failed(bool failed, const char *what, const std::string &
     }
 }
 
-// The parsed configuration file. Exits with an error when it cannot be
-// read or parsed, or lacks a key that the instrumentation uses.
-static ryml::Tree read_config()
+// `path` made absolute and without `.` or `..` components, so that a
+// source named on the command line compares equal to Clang's name for it
+static std::string normal_path(const std::string &path)
 {
-    ryml::Tree tree = read_config_file(configfile);
-    std::vector<const char *> keys{"include"};
-    if (use_cxx_api)
+    llvm::SmallString<256> result(path);
+    llvm::sys::fs::make_absolute(result);
+    llvm::sys::path::remove_dots(result, /*remove_dot_dot=*/true);
+    return std::string(result);
+}
+
+// The sources that Clang parsed as C++, as normal_path() gives them
+static std::set<std::string> cxx_sources;
+
+// The configuration file, parsed on the first call. Exits with an error
+// when it cannot be read or parsed, lacks `include`, or has a bad value.
+static const ryml::Tree &config()
+{
+    static const ryml::Tree tree = []
     {
-        keys.insert(keys.end(), {"main_insert_scope", "function_begin_insert_scope"});
-    }
-    else
-    {
-        keys.insert(keys.end(), {"main_insert", "function_begin_insert", "function_end_insert"});
-    }
-    for (const char *key : keys)
-    {
-        check_config_key(tree.crootref(), key, configfile);
-    }
-    // Only the log line uses `instrumentation`
-    check_config_key(tree.crootref(), "instrumentation", configfile, nullptr, true);
-    check_config_key(tree.crootref(), "main_setup_insert", configfile, nullptr, true);
-    check_config_key(tree.crootref(), "main_setup_insert_noargs", configfile, nullptr, true);
+        ryml::Tree parsed = read_config_file(configfile);
+        check_config_key(parsed.crootref(), "include", configfile);
+        // Only the log line uses `instrumentation`
+        check_config_key(parsed.crootref(), "instrumentation", configfile, nullptr, true);
+        check_config_key(parsed.crootref(), "main_setup_insert", configfile, nullptr, true);
+        check_config_key(parsed.crootref(), "main_setup_insert_noargs", configfile, nullptr, true);
+        return parsed;
+    }();
     return tree;
+}
+
+static const std::vector<const char *> c_api_keys{"main_insert", "function_begin_insert", "function_end_insert"};
+static const std::vector<const char *> cxx_api_keys{"main_insert_scope", "function_begin_insert_scope"};
+
+// Whether the configuration file has the timer code for TAU's C++ API.
+// Warns once when it does not.
+static bool has_cxx_api_keys()
+{
+    static const bool found = []
+    {
+        for (const char *key : cxx_api_keys)
+        {
+            if (check_config_key(config().crootref(), key, configfile, nullptr, true).invalid())
+            {
+                llvm::errs() << "WARNING: '" << key << "' key not found in the configuration file\n"
+                             << "  " << configfile << "\n"
+                             << "  SALT-FM uses the timer code for C in C++ sources instead. The output can\n"
+                             << "  miss timer stops, empty a returned member, or fail to compile. To use\n"
+                             << "  timers that stop at the end of their scope, add 'main_insert_scope' and\n"
+                             << "  'function_begin_insert_scope'.\n";
+                return false;
+            }
+        }
+        return true;
+    }();
+    return found;
+}
+
+// Whether the timer code of `source`, as normal_path() gives it, uses
+// TAU's C++ API: as --tau_use_cxx_api says, or else if Clang parsed it as
+// C++ and the configuration file has that code
+static bool uses_cxx_api(const std::string &source)
+{
+    if (use_cxx_api.getNumOccurrences() > 0)
+    {
+        return use_cxx_api;
+    }
+    return cxx_sources.count(source) > 0 && has_cxx_api_keys();
 }
 
 // only works for inst_locs that are in the same file
@@ -385,6 +429,10 @@ bool check_func_against_list(std::list<std::string> list, FunctionDecl *func, AS
 static bool namedInList(const std::list<std::string> &list, FunctionDecl *func, ASTContext *context,
                         SourceManager &src_mgr)
 {
+    if (list.empty())
+    {
+        return false;
+    }
     std::string func_name;
     std::string timer_name;
     makeFuncAndTimerNames(func, context, src_mgr, func_name, timer_name);
@@ -738,13 +786,14 @@ std::string makeFuncAndTimerNames(FunctionDecl *func, ASTContext *context, Sourc
     return src_mgr.getFilename(begin).str();
 }
 
-// Why timer code cannot go at `loc`, in `file`, the file that holds the
-// function, or "" if it can
-static std::string whyNoCodeAt(const SourceManager &src_mgr, SourceLocation loc, FileID file)
+// Returns why timer code cannot go at `loc`, or "" if it can. `file` is the
+// file that contains the function. `what` names the code at `loc` for the
+// message, such as "its opening brace".
+static std::string whyNoCodeAt(const SourceManager &src_mgr, SourceLocation loc, FileID file, const char *what)
 {
     if (loc.isMacroID())
     {
-        return "a macro gives its braces or a return statement";
+        return std::string("a macro gives ") + what;
     }
     if (src_mgr.getFileID(loc) != file)
     {
@@ -875,7 +924,7 @@ class FindReturnVisitor : public RecursiveASTVisitor<FindReturnVisitor>
         {
             return "a return statement holds a method that gets timer code";
         }
-        std::string why = whyNoCodeAt(src_mgr, ret->getReturnLoc(), file);
+        std::string why = whyNoCodeAt(src_mgr, ret->getReturnLoc(), file, "a return statement");
         if (!why.empty())
         {
             return why;
@@ -898,7 +947,7 @@ class FindReturnVisitor : public RecursiveASTVisitor<FindReturnVisitor>
         {
             return "a timer stop would go at a statement that ends in a macro";
         }
-        why = whyNoCodeAt(src_mgr, next->getLocation(), file);
+        why = whyNoCodeAt(src_mgr, next->getLocation(), file, "a return statement");
         if (why.empty())
         {
             semi = next->getLocation();
@@ -993,6 +1042,11 @@ class FindFunctionVisitor : public RecursiveASTVisitor<FindFunctionVisitor>
     FindReturnVisitor return_visitor;
 
   public:
+    // Whether the timer code of the parsed source, without the files that
+    // it includes, uses TAU's C++ API, which leaves `return` statements as
+    // written
+    bool source_uses_cxx_api = false;
+
     explicit FindFunctionVisitor(ASTContext *context, SourceManager &SM)
         : context(context), src_mgr(SM), return_visitor(context, SM)
     {
@@ -1011,15 +1065,22 @@ class FindFunctionVisitor : public RecursiveASTVisitor<FindFunctionVisitor>
             // As makeFuncAndTimerNames gives it
             return_visitor.file = src_mgr.getFileID(src_mgr.getExpansionLoc(func->getSourceRange().getBegin()));
             return_visitor.end_skip.clear();
-            return_visitor.TraverseDecl(func);
+            // An included file can also be a source of this run that Clang
+            // reads as C, so its functions keep their instrumentation points
+            if (!source_uses_cxx_api || return_visitor.file != src_mgr.getMainFileID())
+            {
+                return_visitor.TraverseDecl(func);
+            }
             // The inserts go on the lines of the file that holds the function,
             // so they cannot go where a macro or another file gives the braces
             // or a `return`
             const SourceRange body = func->getBody()->getSourceRange();
-            const std::string begin_skip = whyNoCodeAt(src_mgr, body.getBegin(), return_visitor.file);
-            const std::string end_skip = return_visitor.end_skip.empty()
-                                             ? whyNoCodeAt(src_mgr, body.getEnd(), return_visitor.file)
-                                             : return_visitor.end_skip;
+            const std::string begin_skip =
+                whyNoCodeAt(src_mgr, body.getBegin(), return_visitor.file, "its opening brace");
+            const std::string end_skip =
+                return_visitor.end_skip.empty()
+                    ? whyNoCodeAt(src_mgr, body.getEnd(), return_visitor.file, "its closing brace")
+                    : return_visitor.end_skip;
             for (size_t i = first; i < inst_locs.size(); i++)
             {
                 inst_locs[i]->begin_skip = begin_skip;
@@ -1153,6 +1214,15 @@ class FindFunctionConsumer : public clang::ASTConsumer
 
     virtual void HandleTranslationUnit(ASTContext &context)
     {
+        const SourceLocation main_file = src_mgr.getLocForStartOfFile(src_mgr.getMainFileID());
+        const std::string source = normal_path(src_mgr.getFilename(main_file).str());
+        if (context.getLangOpts().CPlusPlus)
+        {
+            cxx_sources.insert(source);
+        }
+        // uses_cxx_api() can read the configuration file, which a run that
+        // only copies its sources does not need
+        func_visitor.source_uses_cxx_api = !files_to_go.empty() && uses_cxx_api(source);
         auto decls = context.getTranslationUnitDecl()->decls();
         for (auto &decl : decls)
         {
@@ -1221,11 +1291,6 @@ class FindFunctionAction : public ASTFrontendAction
 instrumentor::instrumentor()
 {
     // Constructor currently does not need to do anything
-}
-
-void instrumentor::set_exec_name(const char* name)
-{
-    exec_name = strdup(name);
 }
 
 int instrumentor::run_tool()
@@ -1340,16 +1405,6 @@ static std::string inst_file_name(const std::string &fname)
     return newname;
 }
 
-// `path` made absolute and without `.` or `..` components, so that a
-// source named on the command line compares equal to Clang's name for it
-static std::string normal_path(const std::string &path)
-{
-    llvm::SmallString<256> result(path);
-    llvm::sys::fs::make_absolute(result);
-    llvm::sys::path::remove_dots(result, /*remove_dot_dot=*/true);
-    return std::string(result);
-}
-
 void instrumentor::instrument()
 {
     // printf("size %zu\n", files_to_go.size());
@@ -1361,16 +1416,6 @@ void instrumentor::instrument()
     // its setup code there
     std::vector<std::string> files = files_to_go;
     files.insert(files.end(), files_skipped.begin(), files_skipped.end());
-
-    // check for cxxparse executable name. If so, force cxx api usage
-    if (strstr(exec_name, "cxxparse") != nullptr)
-    {
-        use_cxx_api = true;
-        DPRINT("%s: Forcing TAU CXX API\n", exec_name);
-        fflush(stdout);
-    }
-    // Read before the first source that needs it; a copy does not
-    std::optional<ryml::Tree> yaml_tree;
 
     for (size_t i = 0; i < files.size(); i++)
     {
@@ -1396,7 +1441,8 @@ void instrumentor::instrument()
                     continue;
                 }
                 // The C++ API inserts only at the opening brace
-                const std::string &why = loc->begin_skip.empty() && !use_cxx_api ? loc->end_skip : loc->begin_skip;
+                const std::string &why =
+                    loc->begin_skip.empty() && !uses_cxx_api(abs_fname) ? loc->end_skip : loc->begin_skip;
                 if (!why.empty())
                 {
                     // main keeps its setup code, unless it has no place either
@@ -1457,9 +1503,11 @@ void instrumentor::instrument()
             continue;
         }
 
-        if (!yaml_tree)
+        // Only after the copy above, which does not need the configuration file
+        const bool cxx_api = uses_cxx_api(abs_fname);
+        for (const char *key : cxx_api ? cxx_api_keys : c_api_keys)
         {
-            yaml_tree = read_config();
+            check_config_key(config().crootref(), key, configfile);
         }
         // Open the input first, so a missing one leaves no output file
         og_file.open(fname);
@@ -1472,12 +1520,12 @@ void instrumentor::instrument()
         inst_file.open(*write_name);
         exit_if_io_failed(!inst_file.is_open(), "open output file", newname);
 
-        if (ryml::ConstNodeRef name = check_config_key(yaml_tree->crootref(), "instrumentation", configfile, nullptr, true);
+        if (ryml::ConstNodeRef name = check_config_key(config().crootref(), "instrumentation", configfile, nullptr, true);
             !name.invalid())
         {
             llvm::outs() << "Instrumentation: " << name.val() << "\n";
         }
-        instrument_file(og_file, inst_file, fname, inst_locations, use_cxx_api, *yaml_tree);
+        instrument_file(og_file, inst_file, fname, inst_locations, cxx_api, config());
         exit_if_io_failed(!inst_file, "write output file", newname);
         og_file.close();
         inst_file.close();

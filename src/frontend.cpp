@@ -102,8 +102,12 @@ llvm::cl::opt<std::string> configfile("config_file",
                                       llvm::cl::value_desc("filename"), llvm::cl::init(getEnvCfgFile()),
                                       llvm::cl::cat(MyToolCategory));
 
-llvm::cl::opt<bool> use_cxx_api("tau_use_cxx_api", llvm::cl::desc("Use TAU's C++ instrumentation API"),
-                                llvm::cl::init(false), llvm::cl::cat(MyToolCategory));
+// Without this option, the language of the parse decides
+llvm::cl::opt<bool> use_cxx_api(
+    "tau_use_cxx_api",
+    llvm::cl::desc("Use TAU's C++ instrumentation API (default: true for a source that Clang reads as C++, "
+                   "else false); =false is not supported for C++"),
+    llvm::cl::init(false), llvm::cl::cat(MyToolCategory));
 
 llvm::cl::opt<bool> do_inline("tau_instrument_inline", llvm::cl::desc("Instrument inlined functions (default: false)"),
                               llvm::cl::init(false), llvm::cl::cat(MyToolCategory));
@@ -428,7 +432,6 @@ int main(int argc, const char **argv)
     }
     instrumentor CodeInstrumentor;
     CodeInstrumentor.Tool = new tooling::ClangTool(OptionsParser.getCompilations(), sources);
-    CodeInstrumentor.set_exec_name(argv[0]);
 
     if (CodeInstrumentor.run_tool() != 0)
     {

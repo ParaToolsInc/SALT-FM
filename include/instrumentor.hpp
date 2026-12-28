@@ -85,11 +85,8 @@ class instrumentor {
 public:
 
     clang::tooling::ClangTool* Tool = nullptr;
-    char* exec_name;
 
     instrumentor();
-
-    void set_exec_name(const char* name);
 
     // Parses the sources; returns ClangTool::run's status, non-zero on errors or skipped files.
     int run_tool();
