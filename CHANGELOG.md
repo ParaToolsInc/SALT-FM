@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Use TAU's scoped C++ timers in every source that Clang reads as C++,
+  and leave its `return` statements as written. If the configuration
+  file lacks `main_insert_scope` or `function_begin_insert_scope`, as
+  those for perfstubs, ITT, NVTX, and ROCTX do, `saltfm` warns and
+  inserts the C code as before. `--tau_use_cxx_api=false` also selects
+  the C API, which is not supported for C++
+  ([#TBD](https://github.com/ParaToolsInc/SALT-FM/pull/TBD) by @zbeekman,
+  closes [#146](https://github.com/ParaToolsInc/SALT-FM/issues/146),
+  reported by @giltirn).
+
 ## [0.7.0] - 2026-12-20
 
 - Parse Fortran sources that have `use mpi`, `use mpi_f08`, or

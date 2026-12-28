@@ -12,6 +12,10 @@ function_begin_insert:
   - "    printf(\"%s\\n\", \"${full_timer_name}\");"
 function_end_insert:
   - "(void)0;"
+main_insert_scope:
+  - "    printf(\"%s\\n\", \"${full_timer_name}\");"
+function_begin_insert_scope:
+  - "    printf(\"%s\\n\", \"${full_timer_name}\");"
 
 Fortran:
   program_insert:

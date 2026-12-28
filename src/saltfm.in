@@ -119,7 +119,7 @@ TAU instrumentor options:
   --tau_output=<filename>       - Specify name of output instrumented file; needs exactly one source
   -o <filename>                 - Same as --tau_output, before --; after --, a build option
   --tau_select_file=<filename>  - Provide a selective instrumentation specification file
-  --tau_use_cxx_api             - Use TAU's C++ instrumentation API
+  --tau_use_cxx_api             - Use TAU's C++ instrumentation API (default: true for a source that Clang reads as C++, else false); =false is not supported for C++
 EOF
 
 # Add a help/usage message function

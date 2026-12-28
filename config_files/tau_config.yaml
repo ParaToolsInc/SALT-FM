@@ -31,7 +31,7 @@ main_insert:
   - "    TAU_PROFILE_TIMER(tautimer, \"${full_timer_name}\", \" \", TAU_DEFAULT);"
   - "    TAU_PROFILE_START(tautimer);"
 
-# main_insert for --tau_use_cxx_api
+# main_insert for C++ sources and --tau_use_cxx_api
 main_insert_scope:
   - "    TAU_PROFILE(\"${full_timer_name}\", \" \", TAU_DEFAULT);"
 

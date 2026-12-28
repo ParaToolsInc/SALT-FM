@@ -202,6 +202,14 @@ is `.C`, `.cc`, `.CC`, `.cp`, `.cpp`, `.CPP`, `.cxx`, `.CXX`, `.c++`,
 Clang does. To choose the language of a `.h` header, or of another
 extension, give `--lang=c` or `--lang=c++`.
 
+In a C++ source, `saltfm` inserts scoped timers with TAU's C++ API. A
+scoped timer stops at the end of the function, so the `return`
+statements stay as written. In a C source, `saltfm` uses TAU's C API
+and stops the timer at each `return` statement. To use the C API in C++
+too, give `--tau_use_cxx_api=false`. It is not supported for C++: the
+output can miss timer stops, empty a returned member, or fail to
+compile.
+
 To instrument and compile in one step, use TAU's compiler wrappers with
 `-optSaltInst`. For example, in a container of the latest [salt-dev]
 image, set `TAU_MAKEFILE` to a TAU makefile from
@@ -308,11 +316,14 @@ line, as `config_files/tau_config.yaml` does.
   `main_setup_insert_noargs` (optional) replaces it for a `main`
   without parameters. To learn when SALT-FM writes the setup code, see
   [Selective instrumentation](#selective-instrumentation).
-- `main_insert`, or `main_insert_scope` with `--tau_use_cxx_api`: the
-  timer of `main`, after the setup code.
+- `main_insert`, or `main_insert_scope` in C++ or with
+  `--tau_use_cxx_api`: the timer of `main`, after the setup code.
 - `function_begin_insert` and `function_end_insert`: the timer of each
-  other function. With `--tau_use_cxx_api`, SALT-FM writes
-  `function_begin_insert_scope` and no end code.
+  other function. In C++, or with `--tau_use_cxx_api`, SALT-FM writes
+  `function_begin_insert_scope` and no end code. The perfstubs, ITT,
+  NVTX, and ROCTX files lack the `_scope` keys. With such a file,
+  SALT-FM warns and uses the C code in C++, but `--tau_use_cxx_api`
+  makes a missing `_scope` key an error.
 - Under `Fortran:`, `program_setup_insert` (optional) and
   `program_insert` do the same for the main program.
   `procedure_begin_insert` and `procedure_end_insert` do the same for

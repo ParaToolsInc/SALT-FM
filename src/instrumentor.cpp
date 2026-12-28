@@ -78,29 +78,73 @@ static void exit_if_io_failed(bool failed, const char *what, const std::string &
     }
 }
 
-// The parsed configuration file. Exits with an error when it cannot be
-// read or parsed, or lacks a key that the instrumentation uses.
-static ryml::Tree read_config()
+// `path` made absolute and without `.` or `..` components, so that a
+// source named on the command line compares equal to Clang's name for it
+static std::string normal_path(const std::string &path)
 {
-    ryml::Tree tree = read_config_file(configfile);
-    std::vector<const char *> keys{"include"};
-    if (use_cxx_api)
+    llvm::SmallString<256> result(path);
+    llvm::sys::fs::make_absolute(result);
+    llvm::sys::path::remove_dots(result, /*remove_dot_dot=*/true);
+    return std::string(result);
+}
+
+// The sources that Clang parsed as C++, as normal_path() gives them
+static std::set<std::string> cxx_sources;
+
+// The configuration file, parsed on the first call. Exits with an error
+// when it cannot be read or parsed, lacks `include`, or has a bad value.
+static const ryml::Tree &config()
+{
+    static const ryml::Tree tree = []
     {
-        keys.insert(keys.end(), {"main_insert_scope", "function_begin_insert_scope"});
-    }
-    else
-    {
-        keys.insert(keys.end(), {"main_insert", "function_begin_insert", "function_end_insert"});
-    }
-    for (const char *key : keys)
-    {
-        check_config_key(tree.crootref(), key, configfile);
-    }
-    // Only the log line uses `instrumentation`
-    check_config_key(tree.crootref(), "instrumentation", configfile, nullptr, true);
-    check_config_key(tree.crootref(), "main_setup_insert", configfile, nullptr, true);
-    check_config_key(tree.crootref(), "main_setup_insert_noargs", configfile, nullptr, true);
+        ryml::Tree parsed = read_config_file(configfile);
+        check_config_key(parsed.crootref(), "include", configfile);
+        // Only the log line uses `instrumentation`
+        check_config_key(parsed.crootref(), "instrumentation", configfile, nullptr, true);
+        check_config_key(parsed.crootref(), "main_setup_insert", configfile, nullptr, true);
+        check_config_key(parsed.crootref(), "main_setup_insert_noargs", configfile, nullptr, true);
+        return parsed;
+    }();
     return tree;
+}
+
+static const std::vector<const char *> c_api_keys{"main_insert", "function_begin_insert", "function_end_insert"};
+static const std::vector<const char *> cxx_api_keys{"main_insert_scope", "function_begin_insert_scope"};
+
+// Whether the configuration file has the timer code for TAU's C++ API.
+// Warns once when it does not.
+static bool has_cxx_api_keys()
+{
+    static const bool found = []
+    {
+        for (const char *key : cxx_api_keys)
+        {
+            if (check_config_key(config().crootref(), key, configfile, nullptr, true).invalid())
+            {
+                llvm::errs() << "WARNING: '" << key << "' key not found in the configuration file\n"
+                             << "  " << configfile << "\n"
+                             << "  SALT-FM uses the timer code for C in C++ sources instead. The output can\n"
+                             << "  miss timer stops, empty a returned member, or fail to compile. To use\n"
+                             << "  timers that stop at the end of their scope, add 'main_insert_scope' and\n"
+                             << "  'function_begin_insert_scope'.\n";
+                return false;
+            }
+        }
+        return true;
+    }();
+    return found;
+}
+
+// Whether the timer code of `source`, as normal_path() gives it, uses
+// TAU's C++ API: as --tau_use_cxx_api says, or else if Clang parsed it as
+// C++ and the configuration file has that code
+static bool uses_cxx_api(const std::string &source)
+{
+    if (use_cxx_api.getNumOccurrences() > 0)
+    {
+        return use_cxx_api;
+    }
+    return cxx_sources.count(source) > 0 && has_cxx_api_keys();
 }
 
 // only works for inst_locs that are in the same file
@@ -1157,6 +1201,11 @@ class FindFunctionConsumer : public clang::ASTConsumer
 
     virtual void HandleTranslationUnit(ASTContext &context)
     {
+        if (context.getLangOpts().CPlusPlus)
+        {
+            const SourceLocation main_file = src_mgr.getLocForStartOfFile(src_mgr.getMainFileID());
+            cxx_sources.insert(normal_path(src_mgr.getFilename(main_file).str()));
+        }
         auto decls = context.getTranslationUnitDecl()->decls();
         for (auto &decl : decls)
         {
@@ -1339,16 +1388,6 @@ static std::string inst_file_name(const std::string &fname)
     return newname;
 }
 
-// `path` made absolute and without `.` or `..` components, so that a
-// source named on the command line compares equal to Clang's name for it
-static std::string normal_path(const std::string &path)
-{
-    llvm::SmallString<256> result(path);
-    llvm::sys::fs::make_absolute(result);
-    llvm::sys::path::remove_dots(result, /*remove_dot_dot=*/true);
-    return std::string(result);
-}
-
 void instrumentor::instrument()
 {
     // printf("size %zu\n", files_to_go.size());
@@ -1360,9 +1399,6 @@ void instrumentor::instrument()
     // its setup code there
     std::vector<std::string> files = files_to_go;
     files.insert(files.end(), files_skipped.begin(), files_skipped.end());
-
-    // Read before the first source that needs it; a copy does not
-    std::optional<ryml::Tree> yaml_tree;
 
     for (size_t i = 0; i < files.size(); i++)
     {
@@ -1388,7 +1424,8 @@ void instrumentor::instrument()
                     continue;
                 }
                 // The C++ API inserts only at the opening brace
-                const std::string &why = loc->begin_skip.empty() && !use_cxx_api ? loc->end_skip : loc->begin_skip;
+                const std::string &why =
+                    loc->begin_skip.empty() && !uses_cxx_api(abs_fname) ? loc->end_skip : loc->begin_skip;
                 if (!why.empty())
                 {
                     // main keeps its setup code, unless it has no place either
@@ -1449,9 +1486,11 @@ void instrumentor::instrument()
             continue;
         }
 
-        if (!yaml_tree)
+        // Only after the copy above, which does not need the configuration file
+        const bool cxx_api = uses_cxx_api(abs_fname);
+        for (const char *key : cxx_api ? cxx_api_keys : c_api_keys)
         {
-            yaml_tree = read_config();
+            check_config_key(config().crootref(), key, configfile);
         }
         // Open the input first, so a missing one leaves no output file
         og_file.open(fname);
@@ -1464,12 +1503,12 @@ void instrumentor::instrument()
         inst_file.open(*write_name);
         exit_if_io_failed(!inst_file.is_open(), "open output file", newname);
 
-        if (ryml::ConstNodeRef name = check_config_key(yaml_tree->crootref(), "instrumentation", configfile, nullptr, true);
+        if (ryml::ConstNodeRef name = check_config_key(config().crootref(), "instrumentation", configfile, nullptr, true);
             !name.invalid())
         {
             llvm::outs() << "Instrumentation: " << name.val() << "\n";
         }
-        instrument_file(og_file, inst_file, fname, inst_locations, use_cxx_api, *yaml_tree);
+        instrument_file(og_file, inst_file, fname, inst_locations, cxx_api, config());
         exit_if_io_failed(!inst_file, "write output file", newname);
         og_file.close();
         inst_file.close();
