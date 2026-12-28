@@ -1041,6 +1041,11 @@ class FindFunctionVisitor : public RecursiveASTVisitor<FindFunctionVisitor>
     FindReturnVisitor return_visitor;
 
   public:
+    // Whether the timer code of the parsed source, without the files that
+    // it includes, uses TAU's C++ API, which leaves `return` statements as
+    // written
+    bool source_uses_cxx_api = false;
+
     explicit FindFunctionVisitor(ASTContext *context, SourceManager &SM)
         : context(context), src_mgr(SM), return_visitor(context, SM)
     {
@@ -1059,7 +1064,12 @@ class FindFunctionVisitor : public RecursiveASTVisitor<FindFunctionVisitor>
             // As makeFuncAndTimerNames gives it
             return_visitor.file = src_mgr.getFileID(src_mgr.getExpansionLoc(func->getSourceRange().getBegin()));
             return_visitor.end_skip.clear();
-            return_visitor.TraverseDecl(func);
+            // An included file can also be a source of this run that Clang
+            // reads as C, so its functions keep their instrumentation points
+            if (!source_uses_cxx_api || return_visitor.file != src_mgr.getMainFileID())
+            {
+                return_visitor.TraverseDecl(func);
+            }
             // The inserts go on the lines of the file that holds the function,
             // so they cannot go where a macro or another file gives the braces
             // or a `return`
@@ -1201,11 +1211,15 @@ class FindFunctionConsumer : public clang::ASTConsumer
 
     virtual void HandleTranslationUnit(ASTContext &context)
     {
+        const SourceLocation main_file = src_mgr.getLocForStartOfFile(src_mgr.getMainFileID());
+        const std::string source = normal_path(src_mgr.getFilename(main_file).str());
         if (context.getLangOpts().CPlusPlus)
         {
-            const SourceLocation main_file = src_mgr.getLocForStartOfFile(src_mgr.getMainFileID());
-            cxx_sources.insert(normal_path(src_mgr.getFilename(main_file).str()));
+            cxx_sources.insert(source);
         }
+        // uses_cxx_api() can read the configuration file, which a run that
+        // only copies its sources does not need
+        func_visitor.source_uses_cxx_api = !files_to_go.empty() && uses_cxx_api(source);
         auto decls = context.getTranslationUnitDecl()->decls();
         for (auto &decl : decls)
         {
