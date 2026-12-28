@@ -219,7 +219,8 @@ for arg in "$@"; do
                 exit 1
             ;;
         esac
-    elif [[ $arg == --help || $arg == -h ]]; then
+    # After `--`, -h is a build flag, such as `-h omp` of Cray ftn
+    elif [[ $arg == --help || ($arg == -h && ${after_dashes} == false) ]]; then
         if [[ -n "${force_lang:-}" ]]; then
             "${_SCRIPT_DIR}/${tool}" --help
         else

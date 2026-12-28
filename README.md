@@ -224,6 +224,14 @@ warns and uses `flang` or `flang-new` from `PATH`. The driver must have
 the LLVM major version that SALT-FM was built with. Otherwise, SALT-FM
 stops with an error.
 
+For Fortran, give the compiler flags of the build after `--`, also when
+the build uses a compiler other than Flang. `saltfm` translates common
+flags of the Cray, Intel, NAG, and NVIDIA compilers to the flags of
+Flang, such as `-qopenmp` to `-fopenmp`. It removes each flag that Flang
+does not know, and prints the flag, unless it is a warning flag such as
+`-Wall`. If a removed flag changes how your source must be read, give
+the Flang flag too.
+
 By default, the Fortran parse reads and writes only `.saltmod` module
 files, so that it cannot overwrite or misread the `.mod` files of a
 build with another compiler, such as gfortran. If the build compiles
